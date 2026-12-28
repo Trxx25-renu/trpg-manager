@@ -69,7 +69,6 @@ export function renderSheet(root, state) {
 
   root.innerHTML = `
     <div class="stack">
-      <!-- 1. 基本情報＋立ち絵表示＋テキセカラー（2色） -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">基本情報</h2>
@@ -129,7 +128,6 @@ export function renderSheet(root, state) {
               </div>
             </div>
 
-            <!-- テキセ用カラー（2色） -->
             <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
               <div class="section-head" style="margin-bottom:8px;">
                 <h3 class="card__subtitle">テキセカラー（2色）</h3>
@@ -179,7 +177,6 @@ export function renderSheet(root, state) {
         </div>
       </section>
 
-      <!-- 2. 技能（共通マスター＋テーブルA/B）＆一般技能 -->
       <div class="grid-2">
         <section class="card stack">
           <div class="section-head">
@@ -275,7 +272,6 @@ export function renderSheet(root, state) {
         </section>
       </div>
 
-      <!-- 3. マテリアルカード -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">マテリアルカード</h2>
@@ -322,7 +318,6 @@ export function renderSheet(root, state) {
         ` : ""}
       </section>
 
-      <!-- 4. 成長歴（リザルト） -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">成長歴（リザルト）</h2>
@@ -348,7 +343,6 @@ export function renderSheet(root, state) {
     </div>
   `;
 
-  // --- カラーコピー ---
   root.querySelectorAll("[data-copy-color]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const code = btn.dataset.copyColor || "";
@@ -361,7 +355,6 @@ export function renderSheet(root, state) {
     });
   });
 
-  // --- ピッカーとHEX入力の同期 ---
   const primaryPicker = root.querySelector("#color-primary-picker");
   const primaryHex = root.querySelector("#color-primary-hex");
   primaryPicker?.addEventListener("input", () => {
@@ -400,7 +393,6 @@ export function renderSheet(root, state) {
     showToast("テキセカラーをリセットしました");
   });
 
-  // --- 立ち絵の更新 ---
   root.querySelector("#btn-save-portrait-url")?.addEventListener("click", () => {
     const url = String(root.querySelector("#sheet-portrait-url")?.value || "").trim();
     state.updateCharacter(char.id, { portrait: url, image: url });
@@ -424,7 +416,6 @@ export function renderSheet(root, state) {
     showToast("立ち絵を解除しました");
   });
 
-  // --- 技能 ---
   root.querySelectorAll('[data-skill-index] select[data-field="skillId"]').forEach((sel) => {
     sel.addEventListener("change", () => {
       const row = sel.closest("[data-skill-index]");
@@ -464,7 +455,6 @@ export function renderSheet(root, state) {
     showToast("技能（テーブルA/B）を保存しました");
   });
 
-  // --- 一般技能 ---
   root.querySelectorAll('[data-general-index] select[data-field="skillId"]').forEach((sel) => {
     sel.addEventListener("change", () => {
       const row = sel.closest("[data-general-index]");
@@ -501,7 +491,6 @@ export function renderSheet(root, state) {
     showToast("一般技能を保存しました");
   });
 
-  // --- マテリアルカード保存 ---
   root.querySelector("#btn-save-material-cards")?.addEventListener("click", () => {
     const nextCards = normalizeMaterialCards(materialCards);
     root.querySelectorAll("[data-mc-color][data-mc-rank]").forEach((input) => {
