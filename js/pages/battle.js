@@ -1,3 +1,11 @@
+// ============================================================================
+// battle.js [build: 2026-12-29 material-cards+geograph-temp]
+// - 赤・緑・黒・白・金 × B/A/S/SS マテリアルカード消費カウントとGコスト自動計算
+// - 消耗品マスターの消費数管理とGコスト自動計算
+// - 展開中ジオグラフの一時管理（temp.battle.geograph）
+// - リザルト画面への消耗品費・明細引き継ぎ（temp.resultDraft）
+// ============================================================================
+
 import { showToast } from "../components/toast.js";
 import {
   MATERIAL_COLORS,
@@ -31,6 +39,13 @@ function normalizeUsedItems(raw) {
     if (n > 0) out[id] = n;
   }
   return out;
+}
+
+function normalizeActiveGeograph(raw) {
+  return {
+    name: String(raw?.name || "").trim(),
+    domain: String(raw?.domain || "").trim()
+  };
 }
 
 function calcUsedMaterialsCost(usedMaterials) {
@@ -91,6 +106,9 @@ export function renderBattle(root, state) {
   const usedItems = isSameChar
     ? normalizeUsedItems(battleTemp.usedItems)
     : {};
+  const activeGeograph = isSameChar
+    ? normalizeActiveGeograph(battleTemp.geograph)
+    : normalizeActiveGeograph(null);
   const battleMemo = isSameChar ? String(battleTemp.memo || "") : "";
   const hp = Number(isSameChar && battleTemp.hp !== undefined ? battleTemp.hp : activeChar.hp ?? 30);
   const maxHp = Number(activeChar.maxHp ?? 30);
@@ -112,6 +130,7 @@ export function renderBattle(root, state) {
       hp,
       usedMaterials,
       usedItems,
+      geograph: activeGeograph,
       memo: battleMemo,
       ...patch
     });
@@ -150,6 +169,45 @@ export function renderBattle(root, state) {
         </div>
       </section>
 
+      <!-- 展開中のジオグラフ（戦闘画面で一時管理） -->
+      <section class="card stack">
+        <div class="section-head">
+          <h2 class="card__title">展開中のジオグラフ</h2>
+          <div class="row" style="gap:6px;">
+            <span class="target-badge target-badge--subtle">
+              ${activeGeograph.name ? escapeHtml(activeGeograph.name) : "未展開"}
+            </span>
+            ${activeGeograph.name ? `
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-clear-geograph">展開解除</button>
+            ` : ""}
+          </div>
+        </div>
+
+        <div class="grid-2" style="gap:8px;">
+          <input
+            type="text"
+            class="input"
+            id="battle-geograph-name"
+            value="${escapeAttr(activeGeograph.name)}"
+            placeholder="ジオグラフ名（例：森林／溶岩／大空）"
+          />
+          <input
+            type="text"
+            class="input"
+            id="battle-geograph-domain"
+            value="${escapeAttr(activeGeograph.domain)}"
+            placeholder="相域・効果メモ（例：天相：降雷 / 地相：泥濘）"
+          />
+        </div>
+
+        <div class="row" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-geo-preset="森林">森林</button>
+          <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-geo-preset="水辺">水辺</button>
+          <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-geo-preset="溶岩">溶岩</button>
+          <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-save-geograph">展開を反映</button>
+        </div>
+      </section>
+
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">マテリアルカード消費（赤・緑・黒・白・金 × B/A/S/SS）</h2>
@@ -171,8 +229,7 @@ export function renderBattle(root, state) {
             <tbody>
               ${MATERIAL_COLORS.map((c) => `
                 <tr>
-                  <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">${c.label}</th>
-                  ${MATERIAL_RANKS.map((r) => {
+                  <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">${c.label}</th>${MATERIAL_RANKS.map((r) => {
                     const owned = Number(ownedCards[c.id]?.[r.id] || 0);
                     const used = Number(usedMaterials[c.id]?.[r.id] || 0);
                     const remain = Math.max(0, owned - used);
@@ -245,90 +302,4 @@ export function renderBattle(root, state) {
   root.querySelectorAll("[data-hp-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nextHp = Math.max(0, hp + Number(btn.dataset.hpDelta || 0));
-      syncBattleTemp({ hp: nextHp });
-    });
-  });
-
-  root.querySelectorAll("[data-mc-step]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const color = btn.dataset.color;
-      const rank = btn.dataset.rank;
-      const delta = Number(btn.dataset.mcStep || 0);
-      const current = Number(usedMaterials[color]?.[rank] || 0);
-      usedMaterials[color][rank] = Math.max(0, current + delta);
-      syncBattleTemp({ usedMaterials });
-    });
-  });
-
-  root.querySelector("#btn-reset-used-materials")?.addEventListener("click", () => {
-    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
-    showToast("マテリアルカード消費をリセットしました");
-  });
-
-  root.querySelectorAll("[data-item-step]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.itemId;
-      const delta = Number(btn.dataset.itemStep || 0);
-      const nextCount = Math.max(0, Number(usedItems[id] || 0) + delta);
-      if (nextCount === 0) {
-        delete usedItems[id];
-      } else {
-        usedItems[id] = nextCount;
-      }
-      syncBattleTemp({ usedItems });
-    });
-  });
-
-  root.querySelector("#battle-memo")?.addEventListener("change", (e) => {
-    syncBattleTemp({ memo: String(e.target.value || "") });
-  });
-
-  root.querySelector("#btn-apply-materials-to-char")?.addEventListener("click", () => {
-    const nextOwned = normalizeMaterialCards(ownedCards);
-    for (const color of MATERIAL_COLORS) {
-      for (const rank of MATERIAL_RANKS) {
-        const used = Number(usedMaterials[color.id]?.[rank.id] || 0);
-        nextOwned[color.id][rank.id] = Math.max(0, nextOwned[color.id][rank.id] - used);
-      }
-    }
-    state.updateCharacter(activeChar.id, { materialCards: nextOwned });
-    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
-    showToast("マテリアルカードの所持数を更新しました");
-  });
-
-  root.querySelector("#btn-send-to-result")?.addEventListener("click", () => {
-    const memoText = String(root.querySelector("#battle-memo")?.value || battleMemo || "").trim();
-    const itemsSummary = [...itemParts, ...materialParts].join("、");
-    const memoSummary = [
-      memoText,
-      totalCost > 0 ? `戦闘消耗品費：-${totalCost.toLocaleString("ja-JP")}G` : ""
-    ].filter(Boolean).join(" / ");
-
-    state.temp = state.temp || {};
-    state.temp.resultDraft = {
-      characterId: activeChar.id,
-      moneyDelta: -totalCost,
-      items: itemsSummary,
-      memo: memoSummary
-    };
-
-    window.location.hash = "#result";
-    showToast("消耗品費と使用明細をリザルトへ引き継ぎました");
-  });
-}
-
-function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str);
-}
-
-// battle.js 内のジオグラフ管理用ヘルパー
-function normalizeActiveGeograph(raw) {
-  return {
-    name: String(raw?.name || "").trim(),
-    domain: String(raw?.domain || "").trim()
-  };
-}
+      syncBattle
