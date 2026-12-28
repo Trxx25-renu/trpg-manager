@@ -1,3 +1,9 @@
+// ============================================================================
+// settings.js [build: 2026-12-29 master-ui+json-export]
+// - 共通マスター（技能A/B・一般技能・アイテム）の追加・編集・削除
+// - 全データ / マスターのみのJSON書き出し
+// ============================================================================
+
 import { showToast } from "../components/toast.js";
 import { normalizeMasterData } from "../core/masterData.js";
 
@@ -28,7 +34,6 @@ export function renderSettings(root, state) {
 
   root.innerHTML = `
     <div class="stack">
-      <!-- 共通マスター：技能（テーブルA/B） -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">共通マスター：技能（テーブルA/B）</h2>
@@ -63,7 +68,6 @@ export function renderSettings(root, state) {
         </div>
       </section>
 
-      <!-- 共通マスター：一般技能 -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">共通マスター：一般技能</h2>
@@ -89,7 +93,6 @@ export function renderSettings(root, state) {
         </div>
       </section>
 
-      <!-- 共通マスター：アイテム・装備品 -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">共通マスター：アイテム・装備品</h2>
@@ -128,7 +131,6 @@ export function renderSettings(root, state) {
         </div>
       </section>
 
-      <!-- バックアップ / JSON書き出し -->
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">データバックアップ（JSON）</h2>
@@ -141,7 +143,6 @@ export function renderSettings(root, state) {
     </div>
   `;
 
-  // --- 技能マスター ---
   root.querySelector("#master-skill-add-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -174,7 +175,6 @@ export function renderSettings(root, state) {
     showToast("技能マスターを保存しました");
   });
 
-  // --- 一般技能マスター ---
   root.querySelector("#master-general-add-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -205,7 +205,6 @@ export function renderSettings(root, state) {
     showToast("一般技能マスターを保存しました");
   });
 
-  // --- アイテムマスター ---
   root.querySelector("#master-item-add-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -233,3 +232,28 @@ export function renderSettings(root, state) {
       const prev = items[i] || {};
       const name = String(row.querySelector('[data-field="name"]')?.value || "").trim();
       const unitPrice = Math.max(0, Number(row.querySelector('[data-field="unitPrice"]')?.value || 0));
+      const category = String(row.querySelector('[data-field="category"]')?.value || "consumable");
+      return { id: prev.id || makeId("item", name), name, unitPrice, category };
+    }).filter((it) => it.name !== "");
+    state.updateMaster({ items: next });
+    showToast("アイテムマスターを保存しました");
+  });
+
+  root.querySelector("#btn-export-all")?.addEventListener("click", () => {
+    downloadJson("trpg-manager-backup.json", state.persistent);
+    showToast("全データを書き出しました");
+  });
+
+  root.querySelector("#btn-export-master")?.addEventListener("click", () => {
+    downloadJson("trpg-master-data.json", { master: state.persistent.master });
+    showToast("マスターデータを書き出しました");
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+function escapeAttr(str) {
+  return escapeHtml(str);
+}
