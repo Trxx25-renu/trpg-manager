@@ -1,8 +1,9 @@
 // ============================================================================
-// masterData.js [build: 2026-12-29 exp-table+master-normalize]
-// - マテリアルカード定数・正規化・換算額計算
-// - 共通マスター（技能A/B・一般技能・アイテム）の初期値と正規化
-// - SW2.5 技能レベル別 必要経験点（累計・Lv1〜15）と集計ヘルパー
+// masterData.js [build: 2026-12-29 master-geographs-normalized]
+// - 技能マスター（A/B累計経験点）・一般技能マスター
+// - アイテム・装備品マスター（isConsumableCost 対応）
+// - ジオグラフプリセットマスター（geographs 正規化）
+// - マテリアルカード定義・価格・合計計算
 // ============================================================================
 
 export const MATERIAL_COLORS = [
@@ -20,10 +21,53 @@ export const MATERIAL_RANKS = [
   { id: "SS", label: "SS", price: 20000 }
 ];
 
+export const DEFAULT_MASTER_DATA = {
+  skills: [
+    { id: "sk-fighter", name: "ファイター", table: "B" },
+    { id: "sk-grappler", name: "グラップラー", table: "B" },
+    { id: "sk-fencer", name: "フェンサー", table: "B" },
+    { id: "sk-shooter", name: "シューター", table: "B" },
+    { id: "sk-sorcerer", name: "ソーサラー", table: "A" },
+    { id: "sk-conjurer", name: "コンジャラー", table: "A" },
+    { id: "sk-priest", name: "プリースト", table: "A" },
+    { id: "sk-magitech", name: "マギテック", table: "A" },
+    { id: "sk-scout", name: "スカウト", table: "B" },
+    { id: "sk-ranger", name: "レンジャー", table: "B" },
+    { id: "sk-sage", name: "セージ", table: "B" },
+    { id: "sk-enhancer", name: "エンハンサー", table: "B" },
+    { id: "sk-bard", name: "バード", table: "B" },
+    { id: "sk-alchemist", name: "アルケミスト", table: "B" },
+    { id: "sk-daemon", name: "デーモンルーラー", table: "A" },
+    { id: "sk-geomancer", name: "ジオマンサー", table: "B" }
+  ],
+  generalSkills: [
+    { id: "gs-artisan", name: "アーティザン" },
+    { id: "gs-cook", name: "コック" },
+    { id: "gs-seamstress", name: "裁縫" },
+    { id: "gs-scholar", name: "文献学" }
+  ],
+  items: [
+    { id: "item-heal-potion", name: "ヒーリングポーション", category: "consumable", unitPrice: 100, stock: 0, isConsumableCost: true },
+    { id: "item-magi-herb", name: "魔香草", category: "consumable", unitPrice: 100, stock: 0, isConsumableCost: true },
+    { id: "item-dex-ring", name: "器用さの腕輪", category: "equipment", unitPrice: 500, stock: 0, isConsumableCost: true }
+  ],
+  geographs: []
+};
+
+const CUMULATIVE_EXP_TABLE_A = [
+  0, 1000, 2000, 3500, 5000, 7000, 9500, 12500, 16000, 20000,
+  25000, 30000, 36000, 42000, 49000, 56000
+];
+
+const CUMULATIVE_EXP_TABLE_B = [
+  0, 500, 1500, 2500, 4000, 5500, 7500, 10000, 13000, 16500,
+  20500, 25000, 30000, 35500, 41500, 48000
+];
+
 export function createEmptyMaterialCards() {
   const cards = {};
-  for (const color of MATERIAL_COLORS) {
-    cards[color.id] = { B: 0, A: 0, S: 0, SS: 0 };
+  for (const c of MATERIAL_COLORS) {
+    cards[c.id] = { B: 0, A: 0, S: 0, SS: 0 };
   }
   return cards;
 }
@@ -31,11 +75,11 @@ export function createEmptyMaterialCards() {
 export function normalizeMaterialCards(raw) {
   const base = createEmptyMaterialCards();
   if (!raw || typeof raw !== "object") return base;
-  for (const color of MATERIAL_COLORS) {
-    const src = raw[color.id];
+  for (const c of MATERIAL_COLORS) {
+    const src = raw[c.id];
     if (!src || typeof src !== "object") continue;
-    for (const rank of MATERIAL_RANKS) {
-      base[color.id][rank.id] = Math.max(0, Number(src[rank.id] ?? 0));
+    for (const r of MATERIAL_RANKS) {
+      base[c.id][r.id] = Math.max(0, Number(src[r.id] ?? 0));
     }
   }
   return base;
@@ -44,130 +88,109 @@ export function normalizeMaterialCards(raw) {
 export function calcMaterialCardsCost(cards) {
   const normalized = normalizeMaterialCards(cards);
   let total = 0;
-  for (const color of MATERIAL_COLORS) {
-    for (const rank of MATERIAL_RANKS) {
-      total += normalized[color.id][rank.id] * rank.price;
+  for (const c of MATERIAL_COLORS) {
+    for (const r of MATERIAL_RANKS) {
+      total += Number(normalized[c.id][r.id] || 0) * Number(r.price || 0);
     }
   }
   return total;
 }
 
-export const DEFAULT_MASTER_DATA = {
-  skills: [
-    { id: "fighter", name: "ファイター", table: "A" },
-    { id: "grappler", name: "グラップラー", table: "A" },
-    { id: "fencer", name: "フェンサー", table: "B" },
-    { id: "shooter", name: "シューター", table: "B" },
-    { id: "sorcerer", name: "ソーサラー", table: "A" },
-    { id: "conjurer", name: "コンジャラー", table: "A" },
-    { id: "priest", name: "プリースト", table: "A" },
-    { id: "scout", name: "スカウト", table: "B" },
-    { id: "ranger", name: "レンジャー", table: "B" },
-    { id: "sage", name: "セージ", table: "B" },
-    { id: "alchemist", name: "アルケミスト", table: "B" }
-  ],
-  generalSkills: [
-    { id: "artisan", name: "クラフトマン" },
-    { id: "merchant", name: "マーチャント" },
-    { id: "courtier", name: "コーティエ" }
-  ],
-  items: [
-    { id: "mako-herb", name: "魔香草", unitPrice: 100, category: "consumable", isConsumableCost: true },
-    { id: "heal-herb", name: "救命草", unitPrice: 30, category: "consumable", isConsumableCost: true },
-    { id: "ration", name: "保存食", unitPrice: 50, category: "consumable", isConsumableCost: true },
-    { id: "awaken-potion", name: "アウェイクポーション", unitPrice: 100, category: "consumable", isConsumableCost: true }
-  ]
-};
+export function normalizeMasterGeographs(rawGeographs) {
+  const list = Array.isArray(rawGeographs) ? rawGeographs : [];
+  const seen = new Set();
+  const out = [];
+
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    const name = typeof item === "string"
+      ? item.trim()
+      : String(item?.name || "").trim();
+    const domain = typeof item === "object"
+      ? String(item?.domain || "").trim()
+      : "";
+    const id = typeof item === "object" && item?.id
+      ? String(item.id)
+      : `geo-${i}`;
+
+    if (!name && !domain) continue;
+    if (name && seen.has(name)) continue;
+    if (name) seen.add(name);
+    out.push({ id, name, domain });
+  }
+  return out;
+}
 
 export function normalizeMasterData(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+
+  const skills = Array.isArray(src.skills)
+    ? src.skills.map((s, idx) => ({
+        id: String(s?.id || `sk-${idx}`),
+        name: String(s?.name || "").trim(),
+        table: s?.table === "A" ? "A" : "B"
+      })).filter((s) => s.name !== "")
+    : DEFAULT_MASTER_DATA.skills.map((s) => ({ ...s }));
+
+  const generalSkills = Array.isArray(src.generalSkills)
+    ? src.generalSkills.map((g, idx) => ({
+        id: String(g?.id || `gs-${idx}`),
+        name: String(g?.name || "").trim()
+      })).filter((g) => g.name !== "")
+    : DEFAULT_MASTER_DATA.generalSkills.map((g) => ({ ...g }));
+
+  const items = Array.isArray(src.items)
+    ? src.items.map((it, idx) => {
+        const category = ["consumable", "equipment", "other"].includes(it?.category)
+          ? it.category
+          : "consumable";
+        const defaultFlag = category === "consumable";
+        return {
+          id: String(it?.id || `item-${idx}`),
+          name: String(it?.name || "").trim(),
+          category,
+          unitPrice: Math.max(0, Number(it?.unitPrice ?? 0)),
+          stock: Math.max(0, Number(it?.stock ?? it?.quantity ?? 0)),
+          isConsumableCost:
+            it?.isConsumableCost !== undefined
+              ? Boolean(it.isConsumableCost)
+              : defaultFlag
+        };
+      }).filter((it) => it.name !== "")
+    : DEFAULT_MASTER_DATA.items.map((it) => ({ ...it }));
+
+  const geographs = src.geographs !== undefined
+    ? normalizeMasterGeographs(src.geographs)
+    : normalizeMasterGeographs(DEFAULT_MASTER_DATA.geographs);
+
   return {
-    skills: Array.isArray(raw?.skills)
-      ? raw.skills.map((s) => ({
-          id: String(s?.id || ""),
-          name: String(s?.name || ""),
-          table: s?.table === "A" ? "A" : "B"
-        }))
-      : DEFAULT_MASTER_DATA.skills.map((s) => ({ ...s })),
-    generalSkills: Array.isArray(raw?.generalSkills)
-      ? raw.generalSkills.map((g) => ({
-          id: String(g?.id || ""),
-          name: String(g?.name || "")
-        }))
-      : DEFAULT_MASTER_DATA.generalSkills.map((g) => ({ ...g })),
-    items: Array.isArray(raw?.items)
-      ? raw.items.map((i) => ({
-          id: String(i?.id || ""),
-          name: String(i?.name || ""),
-          unitPrice: Math.max(0, Number(i?.unitPrice ?? 0)),
-          category: String(i?.category || "consumable"),
-          isConsumableCost: Boolean(i?.isConsumableCost ?? (i?.category || "consumable") === "consumable")
-        }))
-      : DEFAULT_MASTER_DATA.items.map((i) => ({ ...i }))
+    skills,
+    generalSkills,
+    items,
+    geographs
   };
 }
 
-// ============================================================================
-// SW2.5 技能レベル別 必要経験点（累計・Lv1〜15）
-// ============================================================================
-export const SKILL_EXP_TABLE = {
-  A: [
-    0,
-    1000, 2000, 3500, 5000, 7000,
-    9500, 12500, 16500, 21500, 27500,
-    35000, 44000, 54500, 66500, 80000
-  ],
-  B: [
-    0,
-    500, 1500, 2500, 4000, 5500,
-    7500, 10000, 13000, 17000, 22000,
-    28000, 35500, 44500, 55000, 67000
-  ]
-};
-
-export function getSkillCumulativeExp(table, level) {
-  const key = table === "A" ? "A" : "B";
-  const lv = Math.trunc(Number(level));
-  if (!Number.isFinite(lv) || lv < 0) return 0;
-  if (lv >= SKILL_EXP_TABLE[key].length) return null;
-  return SKILL_EXP_TABLE[key][lv];
-}
-
-export function calcSkillsExpSummary(skills = [], masterSkills = []) {
+export function calcSkillsExpSummary(charSkills = [], masterSkills = []) {
+  const details = [];
   let totalExp = 0;
-  let nextLevelDeltaSum = 0;
-  let hasUnknownLevel = false;
 
-  const details = skills.map((raw) => {
-    const byId = raw?.skillId ? masterSkills.find((m) => m.id === raw.skillId) : null;
-    const byName = !byId && raw?.name ? masterSkills.find((m) => m.name === raw.name) : null;
-    const table = (raw?.table || byId?.table || byName?.table) === "A" ? "A" : "B";
-    const level = Math.max(1, Math.trunc(Number(raw?.level ?? 1) || 1));
+  for (const s of Array.isArray(charSkills) ? charSkills : []) {
+    const byId = s?.skillId ? masterSkills.find((m) => m.id === s.skillId) : null;
+    const byName = !byId && s?.name ? masterSkills.find((m) => m.name === s.name) : null;
+    const table = (s?.table || byId?.table || byName?.table) === "A" ? "A" : "B";
+    const lv = Math.max(0, Math.trunc(Number(s?.level ?? 0)));
+    const tableArr = table === "A" ? CUMULATIVE_EXP_TABLE_A : CUMULATIVE_EXP_TABLE_B;
+    const cumExp = lv < tableArr.length ? tableArr[lv] : null;
 
-    const cumExp = getSkillCumulativeExp(table, level);
-    const nextCumExp = getSkillCumulativeExp(table, level + 1);
-
-    if (cumExp === null) {
-      hasUnknownLevel = true;
-      return { name: raw?.name || byId?.name || "名称未設定", table, level, cumExp: null, nextDelta: null };
-    }
-
-    totalExp += cumExp;
-    const nextDelta = nextCumExp === null ? null : Math.max(0, nextCumExp - cumExp);
-    if (nextDelta !== null) nextLevelDeltaSum += nextDelta;
-
-    return {
-      name: raw?.name || byId?.name || "名称未設定",
+    if (cumExp !== null) totalExp += cumExp;
+    details.push({
+      name: String(s?.name || byId?.name || byName?.name || "名称未設定"),
       table,
-      level,
-      cumExp,
-      nextDelta
-    };
-  });
+      level: lv,
+      cumExp
+    });
+  }
 
-  return {
-    totalExp,
-    nextLevelDeltaSum,
-    hasUnknownLevel,
-    details
-  };
+  return { totalExp, details };
 }
