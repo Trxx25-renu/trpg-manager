@@ -1,8 +1,9 @@
 // ============================================================================
-// settings.js [build: 2026-12-29 master-items-consumable-cost]
+// settings.js [build: 2026-12-29 master-items+consumable-cost+geographs]
 // - 技能マスター（A/B）・一般技能マスターの追加／編集／削除
 // - アイテム・装備品マスターの登録／編集／削除（isConsumableCost 対応）
-// - マスター初期値リセット・JSONエクスポート／インポート
+// - ジオグラフプリセットマスターの追加／編集／削除
+// - マスター初期値リセット・保存
 // ============================================================================
 
 import { showToast } from "../components/toast.js";
@@ -32,6 +33,31 @@ function normalizeMasterItems(rawItems) {
   });
 }
 
+function normalizeMasterGeographs(rawGeographs) {
+  const list = Array.isArray(rawGeographs) ? rawGeographs : [];
+  const seen = new Set();
+  const out = [];
+
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    const name = typeof item === "string"
+      ? item.trim()
+      : String(item?.name || "").trim();
+    const id = typeof item === "object" && item?.id
+      ? String(item.id)
+      : `geo-${i}`;
+    const domain = typeof item === "object"
+      ? String(item?.domain || "").trim()
+      : "";
+
+    if (!name && !domain) continue;
+    if (name && seen.has(name)) continue;
+    if (name) seen.add(name);
+    out.push({ id, name, domain });
+  }
+  return out;
+}
+
 function getCategoryLabel(category) {
   if (category === "equipment") return "装備品";
   if (category === "other") return "その他";
@@ -39,10 +65,12 @@ function getCategoryLabel(category) {
 }
 
 export function renderSettings(root, state) {
-  const master = normalizeMasterData(state.persistent?.master);
+  const rawMaster = state.persistent?.master || {};
+  const master = normalizeMasterData(rawMaster);
   const skills = Array.isArray(master.skills) ? master.skills : [];
   const generalSkills = Array.isArray(master.generalSkills) ? master.generalSkills : [];
   const items = normalizeMasterItems(master.items);
+  const geographs = normalizeMasterGeographs(rawMaster.geographs ?? master.geographs);
 
   const settings = state.persistent?.settings || {};
   const theme = settings.theme || "light";
@@ -70,6 +98,43 @@ export function renderSettings(root, state) {
             テーマ切替
           </button>
         </div>
+      </section>
+
+      <!-- ジオグラフプリセットマスター -->
+      <section class="card stack">
+        <div class="section-head">
+          <h2 class="card__title">ジオグラフプリセット</h2>
+          <div class="row" style="gap:6px;">
+            <span class="target-badge target-badge--subtle tabular-nums">${geographs.length} 件</span>
+            <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" id="btn-add-master-geograph">＋ 追加</button>
+          </div>
+        </div>
+
+        <div class="stack" id="master-geograph-list">
+          ${geographs.map((g, i) => `
+            <div class="row" data-master-geograph-index="${i}" style="gap:6px;flex-wrap:wrap;">
+              <input
+                type="text"
+                class="input"
+                data-field="name"
+                value="${escapeAttr(g.name)}"
+                placeholder="ジオグラフ名（例：森林）"
+                style="flex:1;min-width:140px;"
+              />
+              <input
+                type="text"
+                class="input"
+                data-field="domain"
+                value="${escapeAttr(g.domain)}"
+                placeholder="既定の相域メモ（例：天相：降雷 / 地相：泥濘）"
+                style="flex:1.5;min-width:190px;"
+              />
+              <button type="button" class="pill-btn pill-btn--danger pill-btn--sm" data-remove-master-geograph="${i}">削除</button>
+            </div>
+          `).join("") || `<span class="muted">プリセット未登録（0件のときは戦闘画面のジオグラフ枠も非表示になります）</span>`}
+        </div>
+
+        <button type="button" class="pill-btn pill-btn--sm" id="btn-save-master-geographs">ジオグラフプリセットを保存</button>
       </section>
 
       <!-- アイテム・装備品マスター登録＆編集 -->
@@ -218,11 +283,17 @@ export function renderSettings(root, state) {
 
   const saveMasterPatch = (patch, toastMsg) => {
     const nextMaster = normalizeMasterData({
+      ...rawMaster,
       ...master,
       ...patch
     });
     if (patch.items !== undefined) {
       nextMaster.items = normalizeMasterItems(patch.items);
+    }
+    if (patch.geographs !== undefined) {
+      nextMaster.geographs = normalizeMasterGeographs(patch.geographs);
+    } else {
+      nextMaster.geographs = geographs;
     }
     state.persistent.master = nextMaster;
     state.save?.();
@@ -241,6 +312,35 @@ export function renderSettings(root, state) {
     const nextTheme = theme === "dark" ? "light" : "dark";
     state.updateSettings?.({ theme: nextTheme });
     showToast(`テーマを ${nextTheme} に切り替えました`);
+  });
+
+  // ジオグラフプリセットマスター
+  root.querySelector("#btn-add-master-geograph")?.addEventListener("click", () => {
+    const nextGeographs = [
+      ...geographs,
+      { id: `geo-${Date.now().toString(36)}`, name: "", domain: "" }
+    ];
+    saveMasterPatch({ geographs: nextGeographs });
+  });
+
+  root.querySelectorAll("[data-remove-master-geograph]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.removeMasterGeograph);
+      const nextGeographs = geographs.filter((_, i) => i !== idx);
+      saveMasterPatch({ geographs: nextGeographs }, "ジオグラフプリセットを削除しました");
+    });
+  });
+
+  root.querySelector("#btn-save-master-geographs")?.addEventListener("click", () => {
+    const rows = Array.from(root.querySelectorAll("[data-master-geograph-index]"));
+    const nextGeographs = rows
+      .map((row, i) => ({
+        id: geographs[i]?.id || `geo-${i}`,
+        name: String(row.querySelector('[data-field="name"]')?.value || "").trim(),
+        domain: String(row.querySelector('[data-field="domain"]')?.value || "").trim()
+      }))
+      .filter((g) => g.name !== "" || g.domain !== "");
+    saveMasterPatch({ geographs: nextGeographs }, "ジオグラフプリセットを保存しました");
   });
 
   // 新規アイテム登録時に種別へ合わせてチェック初期値を同期
