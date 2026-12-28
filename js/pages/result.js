@@ -4,9 +4,18 @@ import { showToast } from "../components/toast.js";
 export function renderResult(root, state) {
   const chars = state.persistent?.characters || [];
   const activeChar = state.getActiveCharacter?.() || chars[0] || null;
-  const selectedId = activeChar?.id || "";
+  const draft = state.temp?.resultDraft || null;
+
+  const selectedId =
+    (draft?.characterId && chars.some((c) => c.id === draft.characterId) ? draft.characterId : "") ||
+    activeChar?.id ||
+    "";
   const selectedChar = chars.find((c) => c.id === selectedId) || null;
   const results = state.persistent?.results || [];
+
+  const defaultMoney = Number(draft?.moneyDelta ?? 0);
+  const defaultItems = String(draft?.items || "");
+  const defaultMemo = String(draft?.memo || "");
 
   root.innerHTML = `
     <div class="grid-2">
@@ -15,6 +24,10 @@ export function renderResult(root, state) {
           <h2 class="card__title">リザルト登録</h2>
           <span class="target-badge">対象：${escapeHtml(selectedChar?.name || "未選択")}</span>
         </div>
+
+        ${draft ? `
+          <div class="muted">戦闘タブからの下書きを自動入力しています（所持金・アイテム・メモ）。</div>
+        ` : ""}
 
         <label class="field">
           <span class="field__label">登録対象キャラクター</span>
@@ -47,7 +60,7 @@ export function renderResult(root, state) {
           </label>
           <label class="field">
             <span class="field__label">所持金（G）</span>
-            <input type="number" class="input" name="money" value="0" />
+            <input type="number" class="input" name="money" value="${defaultMoney}" />
           </label>
           <label class="field">
             <span class="field__label">名誉点</span>
@@ -56,8 +69,8 @@ export function renderResult(root, state) {
         </div>
 
         <label class="field">
-          <span class="field__label">入手アイテム</span>
-          <input type="text" class="input" name="items" placeholder="例：魔香草×2、保存食" />
+          <span class="field__label">入手・消費アイテム</span>
+          <input type="text" class="input" name="items" value="${escapeAttr(defaultItems)}" placeholder="例：魔香草×2、保存食" />
         </label>
 
         <label class="field">
@@ -67,7 +80,7 @@ export function renderResult(root, state) {
 
         <label class="field">
           <span class="field__label">自由メモ</span>
-          <textarea class="textarea" name="memo" placeholder="感想やGMメモなど"></textarea>
+          <textarea class="textarea" name="memo" placeholder="感想やGMメモなど">${escapeHtml(defaultMemo)}</textarea>
         </label>
 
         <label class="row muted">
@@ -91,7 +104,7 @@ export function renderResult(root, state) {
               <div class="kv-list kv-list--compact">
                 <div class="kv-row">
                   <span class="kv-label">経験点 / 所持金 / 名誉点</span>
-                  <span class="kv-value">
+                  <span class="kv-value tabular-nums">
                     ${Number(r.exp || 0).toLocaleString("ja-JP")} /
                     ${Number(r.money || 0).toLocaleString("ja-JP")}G /
                     ${Number(r.honor || 0).toLocaleString("ja-JP")}
@@ -105,7 +118,7 @@ export function renderResult(root, state) {
                 ` : ""}
                 ${r.items ? `
                   <div class="kv-row kv-row--block">
-                    <span class="kv-label">入手アイテム</span>
+                    <span class="kv-label">入手・消費アイテム</span>
                     <span class="kv-value">${escapeHtml(r.items)}</span>
                   </div>
                 ` : ""}
@@ -146,6 +159,11 @@ export function renderResult(root, state) {
       },
       Boolean(fd.get("apply"))
     );
+
+    if (state.temp) {
+      state.temp.resultDraft = null;
+    }
+
     e.currentTarget.reset();
     showToast("リザルトと成長歴を保存しました");
   });
