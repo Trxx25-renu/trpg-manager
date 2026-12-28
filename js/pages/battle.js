@@ -1,94 +1,160 @@
-import { formatTimeNow } from "../core/datetime.js";
+import { todayISO } from "../core/datetime.js";
 import { showToast } from "../components/toast.js";
 
-export function renderBattle(root, state) {
-  const charObj = state.getActiveCharacter();
-  const battle = state.temp.battle;
-  const maxHp = battle.maxHp || charObj?.maxHp || 30;
-  const hp = battle.active ? battle.hp : (charObj?.hp ?? maxHp);
-  const ratio = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
+export function renderResult(root, state) {
+  const chars = state.persistent.characters || [];
+  const activeChar = state.getActiveCharacter();
+  const selectedId = activeChar?.id || chars[0]?.id || "";
+  const selectedChar = chars.find((c) => c.id === selectedId) || null;
+  const results = state.persistent.results || [];
 
   root.innerHTML = `
     <div class="grid-2">
-      <section class="card stack">
-        <h2 class="card__title">戦闘管理（一時保存）</h2>
-        <div class="row" style="justify-content:space-between;">
-          <span>対象：<strong>${escapeHtml(charObj?.name || "未選択")}</strong></span>
-          <span class="tag-chip">${battle.active ? `戦闘中 / R${battle.round}` : "待機中"}</span>
+      <form class="card stack" id="result-form">
+        <div class="section-head">
+          <h2 class="card__title">リザルト登録</h2>
+          <span class="target-badge">対象：${escapeHtml(selectedChar?.name || "未選択")}</span>
         </div>
-        <div>
-          <div class="row" style="justify-content:space-between;margin-bottom:4px;">
-            <span>HP：${hp} / ${maxHp}</span>
-            <div class="row">
-              <button type="button" class="pill-btn pill-btn--ghost" id="btn-round-prev">R-</button>
-              <button type="button" class="pill-btn pill-btn--ghost" id="btn-round-next">R+</button>
-            </div>
-          </div>
-          <div class="battle-hp-bar"><div class="battle-hp-bar__fill" style="width:${ratio}%"></div></div>
+
+        <label class="field">
+          <span class="field__label">登録対象キャラクター</span>
+          <select class="select" name="characterId" id="result-char-select">
+            ${chars.length
+              ? chars.map((c) => `
+                  <option value="${escapeAttr(c.id)}" ${c.id === selectedId ? "selected" : ""}>
+                    ${escapeHtml(c.name)}
+                  </option>
+                `).join("")
+              : `<option value="">キャラクター未登録</option>`
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="field__label">セッション名</span>
+          <input type="text" class="input" name="title" placeholder="例：第1話 遺跡探索" required />
+        </label>
+
+        <label class="field">
+          <span class="field__label">実施日</span>
+          <input type="date" class="input" name="date" value="${todayISO()}" />
+        </label>
+
+        <div class="grid-3">
+          <label class="field">
+            <span class="field__label">経験点</span>
+            <input type="number" class="input" name="exp" value="0" />
+          </label>
+          <label class="field">
+            <span class="field__label">所持金（G）</span>
+            <input type="number" class="input" name="money" value="0" />
+          </label>
+          <label class="field">
+            <span class="field__label">名誉点</span>
+            <input type="number" class="input" name="honor" value="0" />
+          </label>
         </div>
-        <div class="row">
-          <input type="number" class="input" id="battle-delta" placeholder="数値（ダメージ/回復）" style="max-width:180px;" />
-          <button type="button" class="pill-btn pill-btn--danger" id="btn-damage">ダメージ</button>
-          <button type="button" class="pill-btn pill-btn--soft" id="btn-heal">回復</button>
-        </div>
-        <div class="row">
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-attack">攻撃</button>
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-evade">回避</button>
-          <button type="button" class="pill-btn" id="btn-start">${battle.active ? "戦闘終了" : "戦闘開始"}</button>
-        </div>
-        <input type="text" class="input" id="battle-status" placeholder="状態異常・バフ" value="${escapeHtml(battle.status || "")}" />
-        <textarea class="textarea" id="battle-note" placeholder="戦闘メモ">${escapeHtml(battle.note || "")}</textarea>
-      </section>
+
+        <label class="field">
+          <span class="field__label">入手アイテム</span>
+          <input type="text" class="input" name="items" placeholder="例：魔香草×2、保存食" />
+        </label>
+
+        <label class="field">
+          <span class="field__label">成長内容</span>
+          <input type="text" class="input" name="growth" placeholder="例：器用度+1、魔物知識+1" />
+        </label>
+
+        <label class="field">
+          <span class="field__label">自由メモ</span>
+          <textarea class="textarea" name="memo" placeholder="感想やGMメモなど"></textarea>
+        </label>
+
+        <label class="row muted">
+          <input type="checkbox" name="apply" checked />
+          対象キャラクターの累計値と成長歴へ反映する
+        </label>
+
+        <button type="submit" class="pill-btn pill-btn--block">リザルトを保存</button>
+      </form>
 
       <section class="card stack">
-        <h2 class="card__title">行動ログ</h2>
-        <div class="battle-log">
-          ${(battle.logs || []).map((l) => `<div class="note-item">${escapeHtml(l)}</div>`).join("") || `<span class="muted">ログはありません</span>`}
-        </div>
+        <h2 class="card__title">保存済みリザルト</h2>
+        ${results.map((r) => {
+          const owner = chars.find((c) => c.id === r.characterId);
+          return `
+            <div class="result-item stack">
+              <div class="result-item__top">
+                <strong>${escapeHtml(r.date || "")} ${escapeHtml(r.title || "")}</strong>
+                <span class="target-badge target-badge--subtle">${escapeHtml(owner?.name || "対象不明")}</span>
+              </div>
+              <div class="kv-list kv-list--compact">
+                <div class="kv-row">
+                  <span class="kv-label">経験点 / 所持金 / 名誉点</span>
+                  <span class="kv-value">
+                    ${Number(r.exp || 0).toLocaleString("ja-JP")} /
+                    ${Number(r.money || 0).toLocaleString("ja-JP")}G /
+                    ${Number(r.honor || 0).toLocaleString("ja-JP")}
+                  </span>
+                </div>
+                ${r.growth ? `
+                  <div class="kv-row kv-row--block">
+                    <span class="kv-label">成長内容</span>
+                    <span class="kv-value">${escapeHtml(r.growth)}</span>
+                  </div>
+                ` : ""}
+                ${r.items ? `
+                  <div class="kv-row kv-row--block">
+                    <span class="kv-label">入手アイテム</span>
+                    <span class="kv-value">${escapeHtml(r.items)}</span>
+                  </div>
+                ` : ""}
+                ${r.memo ? `
+                  <div class="kv-row kv-row--block">
+                    <span class="kv-label">メモ</span>
+                    <span class="kv-value">${escapeHtml(r.memo)}</span>
+                  </div>
+                ` : ""}
+              </div>
+            </div>
+          `;
+        }).join("") || `<span class="muted">リザルトはまだありません</span>`}
       </section>
     </div>
   `;
 
-  const pushLog = (text) => {
-    const logs = [`[${formatTimeNow()}] R${state.temp.battle.round} ${text}`, ...(state.temp.battle.logs || [])];
-    state.updateTempBattle({ logs: logs.slice(0, 50) });
-  };
-
-  root.querySelector("#btn-start")?.addEventListener("click", () => {
-    if (!battle.active) {
-      state.updateTempBattle({ active: true, round: 1, hp: charObj?.hp ?? maxHp, maxHp });
-      pushLog("戦闘開始");
-      showToast("戦闘を開始しました");
-    } else {
-      state.updateTempBattle({ active: false });
-      pushLog("戦闘終了");
-      showToast("戦闘を終了しました");
-    }
+  root.querySelector("#result-char-select")?.addEventListener("change", (e) => {
+    if (e.target.value) state.setActiveCharacter(e.target.value);
   });
 
-  root.querySelector("#btn-round-prev")?.addEventListener("click", () => {
-    state.updateTempBattle({ round: Math.max(1, (state.temp.battle.round || 1) - 1) });
+  root.querySelector("#result-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const charId = String(fd.get("characterId") || selectedId || "");
+    state.addResult(
+      {
+        id: `res-${Date.now()}`,
+        characterId: charId || null,
+        title: String(fd.get("title") || ""),
+        date: String(fd.get("date") || todayISO()),
+        exp: Number(fd.get("exp") || 0),
+        money: Number(fd.get("money") || 0),
+        honor: Number(fd.get("honor") || 0),
+        items: String(fd.get("items") || ""),
+        growth: String(fd.get("growth") || ""),
+        memo: String(fd.get("memo") || "")
+      },
+      Boolean(fd.get("apply"))
+    );
+    e.currentTarget.reset();
+    showToast("リザルトと成長歴を保存しました");
   });
-  root.querySelector("#btn-round-next")?.addEventListener("click", () => {
-    state.updateTempBattle({ round: (state.temp.battle.round || 1) + 1 });
-  });
-
-  const applyDelta = (sign) => {
-    const val = Math.abs(Number(root.querySelector("#battle-delta").value || 0));
-    if (!val) return;
-    const nextHp = Math.max(0, Math.min(maxHp, hp + sign * val));
-    state.updateTempBattle({ active: true, hp: nextHp, maxHp });
-    pushLog(sign < 0 ? `ダメージ ${val}（HP:${nextHp}）` : `回復 ${val}（HP:${nextHp}）`);
-  };
-
-  root.querySelector("#btn-damage")?.addEventListener("click", () => applyDelta(-1));
-  root.querySelector("#btn-heal")?.addEventListener("click", () => applyDelta(1));
-  root.querySelector("#btn-attack")?.addEventListener("click", () => pushLog("行動：攻撃"));
-  root.querySelector("#btn-evade")?.addEventListener("click", () => pushLog("行動：回避"));
-  root.querySelector("#battle-status")?.addEventListener("change", (e) => state.updateTempBattle({ status: e.target.value }));
-  root.querySelector("#battle-note")?.addEventListener("change", (e) => state.updateTempBattle({ note: e.target.value }));
 }
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+function escapeAttr(str) {
+  return escapeHtml(str);
 }
