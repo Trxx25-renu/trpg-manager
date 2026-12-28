@@ -1,287 +1,319 @@
 import { showToast } from "../components/toast.js";
+import {
+  MATERIAL_COLORS,
+  MATERIAL_RANKS,
+  createEmptyMaterialCards,
+  normalizeMaterialCards
+} from "../core/masterData.js";
 
-const DEFAULT_CONSUMABLES = [
-  { id: "mako-herb", name: "魔香草", unitPrice: 100, qty: 0, used: 0 },
-  { id: "ration", name: "保存食", unitPrice: 50, qty: 0, used: 0 },
-  { id: "heal-potion", name: "救命草", unitPrice: 30, qty: 0, used: 0 }
-];
+function getRankPriceMap() {
+  return Object.fromEntries(MATERIAL_RANKS.map((r) => [r.id, Number(r.price || 0)]));
+}
 
-function normalizeItems(charObj, battleState) {
-  const baseList = Array.isArray(charObj?.items) && charObj.items.length
-    ? charObj.items.map((it, idx) => ({
-        id: it.id || `item-${idx}`,
-        name: String(it.name || "名称未設定"),
-        unitPrice: Number(it.unitPrice ?? it.price ?? 0),
-        qty: Number(it.qty ?? it.count ?? 0),
-        used: 0
-      }))
-    : DEFAULT_CONSUMABLES.map((d) => ({ ...d }));
+function normalizeUsedMaterials(raw) {
+  const base = createEmptyMaterialCards();
+  if (!raw || typeof raw !== "object") return base;
+  for (const color of MATERIAL_COLORS) {
+    const src = raw[color.id];
+    if (!src || typeof src !== "object") continue;
+    for (const rank of MATERIAL_RANKS) {
+      base[color.id][rank.id] = Math.max(0, Number(src[rank.id] ?? 0));
+    }
+  }
+  return base;
+}
 
-  const savedUsedMap = battleState?.usedMap || {};
-  const savedExtraList = Array.isArray(battleState?.extraItems) ? battleState.extraItems : [];
+function normalizeUsedItems(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const out = {};
+  for (const [id, count] of Object.entries(raw)) {
+    const n = Math.max(0, Number(count ?? 0));
+    if (n > 0) out[id] = n;
+  }
+  return out;
+}
 
-  const merged = baseList.map((item) => ({
-    ...item,
-    used: Number(savedUsedMap[item.id] ?? savedUsedMap[item.name] ?? 0)
-  }));
+function calcUsedMaterialsCost(usedMaterials) {
+  const prices = getRankPriceMap();
+  let total = 0;
+  for (const color of MATERIAL_COLORS) {
+    for (const rank of MATERIAL_RANKS) {
+      total += Number(usedMaterials[color.id]?.[rank.id] || 0) * prices[rank.id];
+    }
+  }
+  return total;
+}
 
-  return { merged, extraList: savedExtraList };
+function calcUsedItemsCost(usedItems, masterItems) {
+  let total = 0;
+  for (const item of masterItems) {
+    const count = Math.max(0, Number(usedItems[item.id] || 0));
+    total += count * Math.max(0, Number(item.unitPrice || 0));
+  }
+  return total;
+}
+
+function formatMaterialSummary(usedMaterials) {
+  const parts = [];
+  for (const color of MATERIAL_COLORS) {
+    for (const rank of MATERIAL_RANKS) {
+      const n = Number(usedMaterials[color.id]?.[rank.id] || 0);
+      if (n > 0) parts.push(`${color.label}${rank.label}×${n}`);
+    }
+  }
+  return parts;
+}
+
+function formatItemSummary(usedItems, masterItems) {
+  const parts = [];
+  for (const item of masterItems) {
+    const n = Math.max(0, Number(usedItems[item.id] || 0));
+    if (n > 0) parts.push(`${item.name}×${n}`);
+  }
+  return parts;
 }
 
 export function renderBattle(root, state) {
-  const charObj = state.getActiveCharacter?.();
-  const battle = state.temp?.battle || {};
+  const chars = state.persistent?.characters || [];
+  const activeChar = state.getActiveCharacter?.() || chars[0] || null;
+  if (!activeChar) {
+    root.innerHTML = `<section class="card"><p class="muted">キャラクターが未登録です。設定から追加・読み込みしてください。</p></section>`;
+    return;
+  }
 
-  const hp = Number(battle.hp ?? charObj?.hp ?? 30);
-  const maxHp = Number(battle.maxHp ?? charObj?.maxHp ?? 30);
-  const mp = Number(battle.mp ?? 0);
-  const round = Number(battle.round ?? 1);
-  const memo = String(battle.memo || "");
+  const battleTemp = state.temp?.battle || {};
+  const isSameChar = battleTemp.characterId === activeChar.id;
 
-  const { merged: items, extraList } = normalizeItems(charObj, battle);
+  const ownedCards = normalizeMaterialCards(activeChar.materialCards);
+  const usedMaterials = isSameChar
+    ? normalizeUsedMaterials(battleTemp.usedMaterials)
+    : createEmptyMaterialCards();
+  const usedItems = isSameChar
+    ? normalizeUsedItems(battleTemp.usedItems)
+    : {};
+  const battleMemo = isSameChar ? String(battleTemp.memo || "") : "";
+  const hp = Number(isSameChar && battleTemp.hp !== undefined ? battleTemp.hp : activeChar.hp ?? 30);
+  const maxHp = Number(activeChar.maxHp ?? 30);
 
-  const consumableCost = items.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.used || 0), 0);
-  const extraCost = extraList.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.used || 0), 0);
-  const totalConsumableCost = consumableCost + extraCost;
+  const masterItems = (state.persistent?.master?.items || []).filter(
+    (it) => (it.category || "consumable") === "consumable"
+  );
 
-  const lootItemsText = [
-    ...items.filter((i) => i.used > 0).map((i) => `${i.name}消費×${i.used}`),
-    ...extraList.filter((i) => i.used > 0).map((i) => `${i.name}×${i.used}`)
-  ].join("、");
+  const materialCost = calcUsedMaterialsCost(usedMaterials);
+  const itemCost = calcUsedItemsCost(usedItems, masterItems);
+  const totalCost = materialCost + itemCost;
+
+  const materialParts = formatMaterialSummary(usedMaterials);
+  const itemParts = formatItemSummary(usedItems, masterItems);
+
+  const syncBattleTemp = (patch = {}) => {
+    state.updateTempBattle?.({
+      characterId: activeChar.id,
+      hp,
+      usedMaterials,
+      usedItems,
+      memo: battleMemo,
+      ...patch
+    });
+  };
 
   root.innerHTML = `
-    <div class="grid-2">
+    <div class="stack">
       <section class="card stack">
         <div class="section-head">
-          <h2 class="card__title">戦闘一時メモ＆消耗品</h2>
-          <span class="target-badge">対象：${escapeHtml(charObj?.name || "未選択")}</span>
+          <h2 class="card__title">戦闘管理</h2>
+          <span class="target-badge">対象：${escapeHtml(activeChar.name || "未設定")}</span>
         </div>
-        <div class="muted">HP・ラウンド・消耗品は一時保存（sessionStorage）され、リザルト画面へ自動引き継ぎできます。</div>
 
         <div class="grid-3">
-          <label class="field">
-            <span class="field__label">ラウンド</span>
-            <input type="number" class="input" id="battle-round" value="${round}" min="1" />
-          </label>
-          <label class="field">
-            <span class="field__label">現在HP</span>
-            <input type="number" class="input" id="battle-hp" value="${hp}" />
-          </label>
-          <label class="field">
-            <span class="field__label">MP</span>
-            <input type="number" class="input" id="battle-mp" value="${mp}" />
-          </label>
-        </div>
-
-        <div class="row">
-          <button type="button" class="pill-btn pill-btn--soft" id="btn-hp-minus">HP -5</button>
-          <button type="button" class="pill-btn pill-btn--soft" id="btn-hp-plus">HP +5</button>
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-round-next">次ラウンド</button>
-        </div>
-
-        <div class="stack">
-          <div class="section-head">
-            <h3 class="card__subtitle">消耗品・アイテム消費カウント</h3>
-            <span class="target-badge target-badge--subtle tabular-nums">消耗品費：${totalConsumableCost.toLocaleString("ja-JP")}G</span>
+          <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
+            <div class="muted" style="font-size:0.82rem;">HP</div>
+            <div class="row" style="gap:6px;margin-top:6px;">
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-hp-delta="-5">-5</button>
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-hp-delta="-1">-1</button>
+              <strong class="tabular-nums">${hp.toLocaleString("ja-JP")} / ${maxHp.toLocaleString("ja-JP")}</strong>
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-hp-delta="1">+1</button>
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-hp-delta="5">+5</button>
+            </div>
           </div>
 
-          <div class="kv-list" id="battle-items-list">
-            ${items.map((it) => {
-              const remain = Math.max(0, it.qty - it.used);
+          <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
+            <div class="muted" style="font-size:0.82rem;">マテリアルカード消費額</div>
+            <strong class="tabular-nums" style="font-size:1.15rem;">${materialCost.toLocaleString("ja-JP")}G</strong>
+          </div>
+
+          <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
+            <div class="muted" style="font-size:0.82rem;">消耗品費合計（G）</div>
+            <strong class="tabular-nums" style="font-size:1.15rem;">${totalCost.toLocaleString("ja-JP")}G</strong>
+            <span class="muted" style="font-size:0.78rem;">（アイテム ${itemCost.toLocaleString("ja-JP")}G）</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <div class="section-head">
+          <h2 class="card__title">マテリアルカード消費（赤・緑・黒・白・金 × B/A/S/SS）</h2>
+          <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-reset-used-materials">消費リセット</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="data-table" style="width:100%;border-collapse:collapse;text-align:center;">
+            <thead>
+              <tr>
+                <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">色</th>
+                ${MATERIAL_RANKS.map((r) => `
+                  <th style="padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">
+                    ${r.label}<br><span class="muted" style="font-size:0.72rem;font-weight:400;">${r.price.toLocaleString("ja-JP")}G</span>
+                  </th>
+                `).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${MATERIAL_COLORS.map((c) => `
+                <tr>
+                  <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">${c.label}</th>
+                  ${MATERIAL_RANKS.map((r) => {
+                    const owned = Number(ownedCards[c.id]?.[r.id] || 0);
+                    const used = Number(usedMaterials[c.id]?.[r.id] || 0);
+                    const remain = Math.max(0, owned - used);
+                    return `
+                      <td style="padding:6px 4px;border-bottom:1px solid var(--border,#e5e7eb);">
+                        <div class="row" style="justify-content:center;gap:4px;">
+                          <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-mc-step="-1" data-color="${c.id}" data-rank="${r.id}" ${used <= 0 ? "disabled" : ""}>-</button>
+                          <span class="tabular-nums" style="min-width:20px;">${used}</span>
+                          <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-mc-step="1" data-color="${c.id}" data-rank="${r.id}">+</button>
+                        </div>
+                        <div class="muted tabular-nums" style="font-size:0.72rem;margin-top:2px;">
+                          残 ${remain} / 所持 ${owned}
+                        </div>
+                      </td>
+                    `;
+                  }).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card stack">
+        <div class="section-head">
+          <h2 class="card__title">消耗品マスター消費</h2>
+          <span class="target-badge target-badge--subtle tabular-nums">${itemCost.toLocaleString("ja-JP")}G</span>
+        </div>
+
+        ${masterItems.length ? `
+          <div class="kv-list">
+            ${masterItems.map((it) => {
+              const count = Number(usedItems[it.id] || 0);
+              const price = Math.max(0, Number(it.unitPrice || 0));
               return `
-                <div class="kv-row" data-item-id="${escapeAttr(it.id)}">
-                  <div class="kv-label">
-                    <strong>${escapeHtml(it.name)}</strong>
-                    <span class="muted tabular-nums">単価 ${it.unitPrice.toLocaleString("ja-JP")}G / 残 ${remain}</span>
-                  </div>
-                  <div class="row">
-                    <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-use-delta="-1" data-id="${escapeAttr(it.id)}">-1</button>
-                    <span class="tabular-nums" style="min-width:3.5em;text-align:center;">消費 ${it.used}</span>
-                    <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-use-delta="1" data-id="${escapeAttr(it.id)}">+1</button>
+                <div class="kv-row" style="gap:10px;flex-wrap:wrap;">
+                  <span class="kv-label">
+                    ${escapeHtml(it.name)}
+                    <span class="muted tabular-nums" style="margin-left:6px;">${price.toLocaleString("ja-JP")}G</span>
+                  </span>
+                  <div class="row" style="gap:6px;">
+                    <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-item-step="-1" data-item-id="${escapeAttr(it.id)}" ${count <= 0 ? "disabled" : ""}>-</button>
+                    <span class="tabular-nums" style="min-width:24px;text-align:center;">${count}</span>
+                    <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-item-step="1" data-item-id="${escapeAttr(it.id)}">+</button>
+                    <span class="muted tabular-nums" style="min-width:72px;text-align:right;">${(count * price).toLocaleString("ja-JP")}G</span>
                   </div>
                 </div>
               `;
             }).join("")}
           </div>
-
-          <form class="row" id="battle-add-extra-form">
-            <input type="text" class="input" name="name" placeholder="臨時アイテム名（例：アウェイクン）" required />
-            <input type="number" class="input input--sm" name="unitPrice" value="100" min="0" placeholder="単価G" />
-            <button type="submit" class="pill-btn pill-btn--soft pill-btn--sm">消費追加</button>
-          </form>
-        </div>
-
-        <label class="field">
-          <span class="field__label">行動・バフ・宣言メモ</span>
-          <textarea class="textarea" id="battle-memo" rows="5" placeholder="敵の座標、防護点、補助魔法の残りターンなど">${escapeHtml(memo)}</textarea>
-        </label>
-
-        <div class="row">
-          <button type="button" class="pill-btn" id="btn-battle-save">一時保存を更新</button>
-          <button type="button" class="pill-btn pill-btn--soft" id="btn-apply-char-items">キャラ所持へ消費反映</button>
-          <a class="pill-btn pill-btn--ghost" href="#result" id="btn-go-result">リザルトへ自動入力</a>
-          <button type="button" class="pill-btn pill-btn--danger" id="btn-battle-reset">リセット</button>
-        </div>
+        ` : `<span class="muted">消耗品マスターが未登録です。設定タブから追加できます。</span>`}
       </section>
 
       <section class="card stack">
-        <h2 class="card__title">参照ステータス＆自動連携プレビュー</h2>
-        <div class="kv-list">
-          <div class="kv-row">
-            <span class="kv-label">名前</span>
-            <span class="kv-value">${escapeHtml(charObj?.name || "-")}</span>
-          </div>
-          <div class="kv-row">
-            <span class="kv-label">最大HP</span>
-            <span class="kv-value tabular-nums">${maxHp.toLocaleString("ja-JP")}</span>
-          </div>
-          <div class="kv-row">
-            <span class="kv-label">所持金（現在）</span>
-            <span class="kv-value tabular-nums">${Number(charObj?.money ?? 1200).toLocaleString("ja-JP")}G</span>
-          </div>
-          <div class="kv-row">
-            <span class="kv-label">今回の消耗品費</span>
-            <span class="kv-value tabular-nums">-${totalConsumableCost.toLocaleString("ja-JP")}G</span>
-          </div>
-          <div class="kv-row kv-row--block">
-            <span class="kv-label">リザルト自動入力（アイテム欄）</span>
-            <span class="kv-value">${escapeHtml(lootItemsText || "（消費・獲得なし）")}</span>
-          </div>
-        </div>
+        <h2 class="card__title">戦闘メモ・リザルト反映</h2>
+        <textarea class="textarea" id="battle-memo" placeholder="ラウンド経過や戦利品メモ">${escapeHtml(battleMemo)}</textarea>
 
-        <form class="stack" id="manual-sheet-item-form">
-          <h3 class="card__subtitle">シート手動入力（所持アイテム・単価）</h3>
-          <div class="row">
-            <input type="text" class="input" name="name" placeholder="アイテム名" required />
-            <input type="number" class="input input--sm" name="qty" value="1" min="0" placeholder="個数" />
-            <input type="number" class="input input--sm" name="unitPrice" value="100" min="0" placeholder="単価G" />
-            <button type="submit" class="pill-btn pill-btn--soft pill-btn--sm">追加</button>
-          </div>
-        </form>
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <button type="button" class="pill-btn pill-btn--soft" id="btn-apply-materials-to-char">
+            マテリアルカード消費をキャラ所持数へ確定反映
+          </button>
+          <button type="button" class="pill-btn" id="btn-send-to-result">
+            消耗品費（-${totalCost.toLocaleString("ja-JP")}G）をリザルトへ引き継ぐ
+          </button>
+        </div>
       </section>
     </div>
   `;
 
-  const saveBattleDraft = (patch = {}) => {
-    const roundVal = Number(root.querySelector("#battle-round")?.value ?? round);
-    const hpVal = Number(root.querySelector("#battle-hp")?.value ?? hp);
-    const mpVal = Number(root.querySelector("#battle-mp")?.value ?? mp);
-    const memoVal = String(root.querySelector("#battle-memo")?.value ?? memo);
-
-    const nextBattle = {
-      ...battle,
-      round: roundVal,
-      hp: hpVal,
-      maxHp,
-      mp: mpVal,
-      memo: memoVal,
-      usedMap: { ...(battle.usedMap || {}) },
-      extraItems: [...extraList],
-      consumableCost: totalConsumableCost,
-      lootItemsText,
-      ...patch
-    };
-
-    // リザルト画面が参照する下書き領域も同期
-    state.temp = {
-      ...(state.temp || {}),
-      battle: nextBattle,
-      resultDraft: {
-        characterId: charObj?.id || null,
-        moneyDelta: -totalConsumableCost,
-        items: lootItemsText,
-        memo: memoVal ? `[戦闘メモ] ${memoVal}` : ""
-      }
-    };
-
-    if (typeof state.updateTempBattle === "function") {
-      state.updateTempBattle(nextBattle);
-    } else if (typeof state.notify === "function") {
-      state.notify();
-    }
-  };
-
-  root.querySelector("#btn-hp-minus")?.addEventListener("click", () => {
-    saveBattleDraft({ hp: Number(root.querySelector("#battle-hp")?.value ?? hp) - 5 });
-  });
-
-  root.querySelector("#btn-hp-plus")?.addEventListener("click", () => {
-    saveBattleDraft({ hp: Number(root.querySelector("#battle-hp")?.value ?? hp) + 5 });
-  });
-
-  root.querySelector("#btn-round-next")?.addEventListener("click", () => {
-    saveBattleDraft({ round: Number(root.querySelector("#battle-round")?.value ?? round) + 1 });
-  });
-
-  root.querySelectorAll("[data-use-delta]").forEach((btn) => {
+  root.querySelectorAll("[data-hp-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const id = btn.dataset.id;
-      const delta = Number(btn.dataset.useDelta || 0);
-      const currentUsed = Number(battle.usedMap?.[id] ?? 0);
-      const nextUsed = Math.max(0, currentUsed + delta);
-      saveBattleDraft({
-        usedMap: { ...(battle.usedMap || {}), [id]: nextUsed }
-      });
+      const nextHp = Math.max(0, hp + Number(btn.dataset.hpDelta || 0));
+      syncBattleTemp({ hp: nextHp });
     });
   });
 
-  root.querySelector("#battle-add-extra-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const name = String(fd.get("name") || "").trim();
-    const unitPrice = Math.max(0, Number(fd.get("unitPrice") || 0));
-    if (!name) return;
-    const nextExtra = [...extraList, { id: `extra-${Date.now()}`, name, unitPrice, used: 1 }];
-    saveBattleDraft({ extraItems: nextExtra });
-    showToast(`${name} を消耗品に追加しました`);
-  });
-
-  root.querySelector("#manual-sheet-item-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!charObj) return;
-    const fd = new FormData(e.currentTarget);
-    const name = String(fd.get("name") || "").trim();
-    const qty = Math.max(0, Number(fd.get("qty") || 0));
-    const unitPrice = Math.max(0, Number(fd.get("unitPrice") || 0));
-    if (!name) return;
-
-    const currentItems = Array.isArray(charObj.items) ? [...charObj.items] : [];
-    currentItems.push({ id: `item-${Date.now()}`, name, qty, unitPrice });
-    state.updateCharacter?.(charObj.id, { items: currentItems });
-    showToast(`${name} をキャラの所持アイテムに追加しました`);
-  });
-
-  root.querySelector("#btn-apply-char-items")?.addEventListener("click", () => {
-    if (!charObj) return;
-    const currentItems = Array.isArray(charObj.items) ? charObj.items : DEFAULT_CONSUMABLES;
-    const nextItems = currentItems.map((it) => {
-      const used = Number(battle.usedMap?.[it.id] ?? battle.usedMap?.[it.name] ?? 0);
-      const qty = Math.max(0, Number(it.qty ?? it.count ?? 0) - used);
-      return { ...it, qty, count: qty };
+  root.querySelectorAll("[data-mc-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const color = btn.dataset.color;
+      const rank = btn.dataset.rank;
+      const delta = Number(btn.dataset.mcStep || 0);
+      const current = Number(usedMaterials[color]?.[rank] || 0);
+      usedMaterials[color][rank] = Math.max(0, current + delta);
+      syncBattleTemp({ usedMaterials });
     });
-    const nextMoney = Number(charObj.money ?? 1200) - totalConsumableCost;
-    state.updateCharacter?.(charObj.id, { items: nextItems, money: nextMoney });
-    saveBattleDraft({ usedMap: {}, extraItems: [] });
-    showToast(`消費分を反映しました（-${totalConsumableCost.toLocaleString("ja-JP")}G）`);
   });
 
-  root.querySelector("#btn-battle-save")?.addEventListener("click", () => {
-    saveBattleDraft();
-    showToast("戦闘メモと消耗品費を一時保存しました");
+  root.querySelector("#btn-reset-used-materials")?.addEventListener("click", () => {
+    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
+    showToast("マテリアルカード消費をリセットしました");
   });
 
-  root.querySelector("#btn-go-result")?.addEventListener("click", () => {
-    saveBattleDraft();
+  root.querySelectorAll("[data-item-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.itemId;
+      const delta = Number(btn.dataset.itemStep || 0);
+      const nextCount = Math.max(0, Number(usedItems[id] || 0) + delta);
+      if (nextCount === 0) {
+        delete usedItems[id];
+      } else {
+        usedItems[id] = nextCount;
+      }
+      syncBattleTemp({ usedItems });
+    });
   });
 
-  root.querySelector("#btn-battle-reset")?.addEventListener("click", () => {
-    state.temp = {
-      ...(state.temp || {}),
-      battle: { round: 1, hp: maxHp, maxHp, mp: 0, memo: "", usedMap: {}, extraItems: [] },
-      resultDraft: null
+  root.querySelector("#battle-memo")?.addEventListener("change", (e) => {
+    syncBattleTemp({ memo: String(e.target.value || "") });
+  });
+
+  root.querySelector("#btn-apply-materials-to-char")?.addEventListener("click", () => {
+    const nextOwned = normalizeMaterialCards(ownedCards);
+    for (const color of MATERIAL_COLORS) {
+      for (const rank of MATERIAL_RANKS) {
+        const used = Number(usedMaterials[color.id]?.[rank.id] || 0);
+        nextOwned[color.id][rank.id] = Math.max(0, nextOwned[color.id][rank.id] - used);
+      }
+    }
+    state.updateCharacter(activeChar.id, { materialCards: nextOwned });
+    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
+    showToast("マテリアルカードの所持数を更新しました");
+  });
+
+  root.querySelector("#btn-send-to-result")?.addEventListener("click", () => {
+    const memoText = String(root.querySelector("#battle-memo")?.value || battleMemo || "").trim();
+    const itemsSummary = [...itemParts, ...materialParts].join("、");
+    const memoSummary = [
+      memoText,
+      totalCost > 0 ? `戦闘消耗品費：-${totalCost.toLocaleString("ja-JP")}G` : ""
+    ].filter(Boolean).join(" / ");
+
+    state.temp = state.temp || {};
+    state.temp.resultDraft = {
+      characterId: activeChar.id,
+      moneyDelta: -totalCost,
+      items: itemsSummary,
+      memo: memoSummary
     };
-    state.updateTempBattle?.(state.temp.battle);
-    showToast("戦闘一時データをリセットしました");
+
+    window.location.hash = "#result";
+    showToast("消耗品費と使用明細をリザルトへ引き継ぎました");
   });
 }
 
