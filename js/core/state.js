@@ -1,8 +1,10 @@
 // ============================================================================
-// state.js [build: 2026-12-29 colors+master+guard]
+// state.js [build: 2026-12-29 colors+master+geomancer-max+archives+guard]
 // - loadPersistentData / loadTempData が null/undefined でも落ちないようガード
 // - 共通マスター（masterData.js）とキャラ別マテリアルカードの正規化
 // - テキセ用2色カラー（colors.primary / colors.secondary -> --accent / --accent-sub）
+// - ジオマンサー命脈（pulse / maxPulseByDomain）の正規化と保持
+// - SS・シナリオリザルト（archives）の保持
 // - リザルト反映時の growthHistory 追記に対応
 // ============================================================================
 
@@ -15,6 +17,36 @@ function normalizeCharColors(rawColors, fallbackAccent = "") {
   const primary = String(rawColors?.primary || fallbackAccent || "").trim();
   const secondary = String(rawColors?.secondary || "").trim();
   return { primary, secondary };
+}
+
+// ジオマンサー命脈（天・地・人の現在値と個別最大値）を正規化
+function normalizeGeomancer(rawGeo, skills = []) {
+  const hasGeomancerSkill = Array.isArray(skills) && skills.some((s) =>
+    /ジオマンサー|geomancer/i.test(String(s?.name || ""))
+  );
+  const pulse = rawGeo?.pulse && typeof rawGeo.pulse === "object" ? rawGeo.pulse : {};
+  const legacyMax = Math.max(0, Number(rawGeo?.maxPulse ?? 3));
+  const rawMax = rawGeo?.maxPulseByDomain && typeof rawGeo.maxPulseByDomain === "object"
+    ? rawGeo.maxPulseByDomain
+    : {};
+
+  const maxPulseByDomain = {
+    heaven: Math.max(0, Number(rawMax.heaven ?? legacyMax)),
+    earth: Math.max(0, Number(rawMax.earth ?? legacyMax)),
+    human: Math.max(0, Number(rawMax.human ?? legacyMax))
+  };
+
+  return {
+    enabled: rawGeo?.enabled !== undefined ? Boolean(rawGeo.enabled) : hasGeomancerSkill,
+    maxPulse: Math.max(maxPulseByDomain.heaven, maxPulseByDomain.earth, maxPulseByDomain.human),
+    maxPulseByDomain,
+    pulse: {
+      heaven: Math.max(0, Number(pulse.heaven ?? 0)),
+      earth: Math.max(0, Number(pulse.earth ?? 0)),
+      human: Math.max(0, Number(pulse.human ?? 0))
+    },
+    domains: String(rawGeo?.domains || "")
+  };
 }
 
 class AppState {
@@ -31,13 +63,16 @@ class AppState {
     const rawChars = Array.isArray(this.persistent.characters) ? this.persistent.characters : [];
     this.persistent.characters = rawChars.map((c) => {
       const normalized = normalizeCharacter(c);
+      const skills = Array.isArray(c.skills) ? c.skills : normalized.skills || [];
       return {
         ...normalized,
-        skills: Array.isArray(c.skills) ? c.skills : normalized.skills || [],
+        skills,
         generalSkills: Array.isArray(c.generalSkills) ? c.generalSkills : normalized.generalSkills || [],
         items: Array.isArray(c.items) ? c.items : normalized.items || [],
         growthHistory: Array.isArray(c.growthHistory) ? c.growthHistory : normalized.growthHistory || [],
+        archives: Array.isArray(c.archives) ? c.archives : normalized.archives || [],
         materialCards: normalizeMaterialCards(c.materialCards),
+        geomancer: normalizeGeomancer(c.geomancer, skills),
         colors: normalizeCharColors(c.colors, c.accent)
       };
     });
@@ -96,13 +131,16 @@ class AppState {
   upsertCharacter(raw) {
     const prev = this.persistent.characters.find((c) => c.id === raw?.id);
     const charObj = normalizeCharacter(raw);
+    const skills = Array.isArray(raw?.skills) ? raw.skills : prev?.skills || charObj.skills || [];
     const merged = {
       ...charObj,
-      skills: Array.isArray(raw?.skills) ? raw.skills : prev?.skills || charObj.skills || [],
+      skills,
       generalSkills: Array.isArray(raw?.generalSkills) ? raw.generalSkills : prev?.generalSkills || charObj.generalSkills || [],
       items: Array.isArray(raw?.items) ? raw.items : prev?.items || charObj.items || [],
       growthHistory: Array.isArray(raw?.growthHistory) ? raw.growthHistory : prev?.growthHistory || charObj.growthHistory || [],
+      archives: Array.isArray(raw?.archives) ? raw.archives : prev?.archives || charObj.archives || [],
       materialCards: normalizeMaterialCards(raw?.materialCards ?? prev?.materialCards),
+      geomancer: normalizeGeomancer(raw?.geomancer ?? prev?.geomancer, skills),
       colors: normalizeCharColors(raw?.colors ?? prev?.colors, raw?.accent ?? prev?.accent)
     };
 
@@ -120,17 +158,21 @@ class AppState {
     return merged;
   }
 
-  // sheet.js / battle.js からの部分更新（マテリアルカード・2色カラーを保持して保存）
+  // sheet.js / battle.js からの部分更新（マテリアルカード・命脈・2色カラーを保持して保存）
   updateCharacter(id, patch) {
     const idx = this.persistent.characters.findIndex((c) => c.id === id);
     if (idx < 0) return null;
     const current = this.persistent.characters[idx];
+    const nextSkills = patch && "skills" in patch ? patch.skills : current.skills;
     const next = {
       ...current,
       ...patch,
       materialCards: patch && "materialCards" in patch
         ? normalizeMaterialCards(patch.materialCards)
         : normalizeMaterialCards(current.materialCards),
+      geomancer: patch && "geomancer" in patch
+        ? normalizeGeomancer(patch.geomancer, nextSkills)
+        : normalizeGeomancer(current.geomancer, nextSkills),
       colors: patch && "colors" in patch
         ? normalizeCharColors(patch.colors, current.colors?.primary)
         : normalizeCharColors(current.colors, current.accent)
