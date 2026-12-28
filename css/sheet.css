@@ -93,3 +93,33 @@
   text-align: right;
   word-break: break-all;
 }
+
+.kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: var(--fs-sm);
+}
+
+.kv-row--block {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kv-label {
+  font-size: 0.8em;
+  color: var(--text-muted, #6b7280);
+  white-space: nowrap;
+}
+
+.kv-value {
+  font-weight: 500;
+  word-break: break-word;
+}
