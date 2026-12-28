@@ -12,6 +12,11 @@ export function renderSheet(root, state) {
     return;
   }
 
+  const growthList = charObj.growthHistory || [];
+  const expVal = charObj.exp !== undefined ? Number(charObj.exp) : 3000;
+  const moneyVal = charObj.money !== undefined ? Number(charObj.money) : 1200;
+  const honorVal = charObj.honor !== undefined ? Number(charObj.honor) : 0;
+
   root.innerHTML = `
     <div class="grid-2">
       <section class="stack">
@@ -21,14 +26,27 @@ export function renderSheet(root, state) {
         <div class="card stack">
           <h2 class="card__title">基本情報</h2>
           <div class="kv-grid">
-            <div class="kv-item">名前：${escapeHtml(charObj.name)}</div>
+            <div class="kv-item" style="grid-column:1/-1;">名前：${escapeHtml(charObj.name)}</div>
             <div class="kv-item">種族：${escapeHtml(charObj.race || "-")}</div>
             <div class="kv-item">レベル：${Number(charObj.level || 1)}</div>
-            <div class="kv-item">HP：${Number(charObj.hp ?? 0)} / ${Number(charObj.maxHp ?? 0)}</div>
-            <div class="kv-item">経験点：${Number(charObj.exp || 0)}</div>
-            <div class="kv-item">名誉点：${Number(charObj.honor || 0)}</div>
-            <div class="kv-item" style="grid-column:1/-1;">所持金：${Number(charObj.money || 0)}G</div>
+            <div class="kv-item" style="grid-column:1/-1;">HP：${Number(charObj.hp ?? 0)} / ${Number(charObj.maxHp ?? 0)}</div>
           </div>
+
+          <div class="stats-rows">
+            <div class="stats-row">
+              <span class="stats-label">経験点</span>
+              <span class="stats-value">${expVal.toLocaleString("ja-JP")}</span>
+            </div>
+            <div class="stats-row">
+              <span class="stats-label">所持金</span>
+              <span class="stats-value">${moneyVal.toLocaleString("ja-JP")}G</span>
+            </div>
+            <div class="stats-row">
+              <span class="stats-label">名誉点</span>
+              <span class="stats-value">${honorVal.toLocaleString("ja-JP")}</span>
+            </div>
+          </div>
+
           ${renderTagChips(charObj.tags)}
         </div>
       </section>
@@ -41,6 +59,20 @@ export function renderSheet(root, state) {
           <div class="muted">称号：${escapeHtml(charObj.title || "-")}</div>
           <div class="muted">特殊能力：${escapeHtml(charObj.specialAbilities || "-")}</div>
           <div class="muted">メモ：${escapeHtml(charObj.memo || "-")}</div>
+        </div>
+
+        <div class="card stack">
+          <h2 class="card__title">成長歴</h2>
+          ${growthList.map((g) => `
+            <details class="accordion-details">
+              <summary>${escapeHtml(g.date || "")} ${escapeHtml(g.title || "")}</summary>
+              <ul class="accordion-list">
+                <li>経験点 +${Number(g.exp || 0).toLocaleString("ja-JP")} / 報酬 +${Number(g.money || 0).toLocaleString("ja-JP")}G / 名誉点 +${Number(g.honor || 0).toLocaleString("ja-JP")}</li>
+                ${g.growth ? `<li>成長：${escapeHtml(g.growth)}</li>` : ""}
+                ${g.items ? `<li>入手：${escapeHtml(g.items)}</li>` : ""}
+              </ul>
+            </details>
+          `).join("") || `<span class="muted">成長歴はまだありません</span>`}
         </div>
 
         <div class="card stack">
