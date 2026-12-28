@@ -72,10 +72,10 @@ export const DEFAULT_MASTER_DATA = {
     { id: "courtier", name: "コーティエ" }
   ],
   items: [
-    { id: "mako-herb", name: "魔香草", unitPrice: 100, category: "consumable" },
-    { id: "heal-herb", name: "救命草", unitPrice: 30, category: "consumable" },
-    { id: "ration", name: "保存食", unitPrice: 50, category: "consumable" },
-    { id: "awaken-potion", name: "アウェイクポーション", unitPrice: 100, category: "consumable" }
+    { id: "mako-herb", name: "魔香草", unitPrice: 100, category: "consumable", isConsumableCost: true },
+    { id: "heal-herb", name: "救命草", unitPrice: 30, category: "consumable", isConsumableCost: true },
+    { id: "ration", name: "保存食", unitPrice: 50, category: "consumable", isConsumableCost: true },
+    { id: "awaken-potion", name: "アウェイクポーション", unitPrice: 100, category: "consumable", isConsumableCost: true }
   ]
 };
 
@@ -99,7 +99,8 @@ export function normalizeMasterData(raw) {
           id: String(i?.id || ""),
           name: String(i?.name || ""),
           unitPrice: Math.max(0, Number(i?.unitPrice ?? 0)),
-          category: String(i?.category || "consumable")
+          category: String(i?.category || "consumable"),
+          isConsumableCost: Boolean(i?.isConsumableCost ?? (i?.category || "consumable") === "consumable")
         }))
       : DEFAULT_MASTER_DATA.items.map((i) => ({ ...i }))
   };
@@ -147,3 +148,26 @@ export function calcSkillsExpSummary(skills = [], masterSkills = []) {
 
     if (cumExp === null) {
       hasUnknownLevel = true;
+      return { name: raw?.name || byId?.name || "名称未設定", table, level, cumExp: null, nextDelta: null };
+    }
+
+    totalExp += cumExp;
+    const nextDelta = nextCumExp === null ? null : Math.max(0, nextCumExp - cumExp);
+    if (nextDelta !== null) nextLevelDeltaSum += nextDelta;
+
+    return {
+      name: raw?.name || byId?.name || "名称未設定",
+      table,
+      level,
+      cumExp,
+      nextDelta
+    };
+  });
+
+  return {
+    totalExp,
+    nextLevelDeltaSum,
+    hasUnknownLevel,
+    details
+  };
+}
