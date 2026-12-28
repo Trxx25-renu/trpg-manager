@@ -6,6 +6,7 @@ import { renderBattle } from "./pages/battle.js";
 import { renderResult } from "./pages/result.js";
 import { renderNotes } from "./pages/notes.js";
 import { renderSettings } from "./pages/settings.js";
+import { renderAppHeader } from "./components/header.js";
 
 const ROUTES = {
   home: renderHome,
