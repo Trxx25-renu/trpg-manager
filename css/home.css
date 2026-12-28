@@ -1,0 +1,24 @@
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.stat-cell {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: var(--space-sm);
+  text-align: center;
+}
+
+.stat-cell__label {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--text-sub);
+}
+
+.stat-cell__value {
+  font-weight: 700;
+  font-size: var(--fs-h2);
+}

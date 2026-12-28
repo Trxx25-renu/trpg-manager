@@ -1,0 +1,3 @@
+.settings-section + .settings-section {
+  margin-top: var(--space-md);
+}

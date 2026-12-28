@@ -1,0 +1,53 @@
+:root {
+  --font-round: "Zen Maru Gothic", "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif;
+  --bg-page: #ffffff;
+  --bg-surface: #fafafa;
+  --bg-elevated: #ffffff;
+  --bg-portrait-frame: #f7f8fa;
+  --text-main: #2d3139;
+  --text-sub: #6b7280;
+  --border-subtle: #e5e7eb;
+  --accent: #5b7c99;
+  --accent-soft: #edf2f7;
+  --accent-text: #ffffff;
+  --danger: #b45353;
+  --danger-soft: #fdf2f2;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --fs-base: 14px;
+  --fs-sm: 12px;
+  --fs-h1: 18px;
+  --fs-h2: 15px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme="dark"] {
+  --bg-page: #141619;
+  --bg-surface: #1c1f24;
+  --bg-elevated: #22262c;
+  --bg-portrait-frame: #e9edf2;
+  --text-main: #eceff4;
+  --text-sub: #9aa3b2;
+  --border-subtle: #2e343d;
+  --accent: #7da2c1;
+  --accent-soft: #26313d;
+  --accent-text: #111418;
+  --danger: #e07a7a;
+  --danger-soft: #331f22;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-compact="true"] {
+  --space-xs: 2px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --fs-base: 13px;
+  --fs-sm: 11.5px;
+  --fs-h1: 16px;
+  --fs-h2: 14px;
+}
