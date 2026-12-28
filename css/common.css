@@ -333,3 +333,24 @@ body.is-editing .edit-only--flex {
   background: var(--surface-subtle, #f1f5f9);
   color: var(--text-muted, #64748b);
 }
+
+/* シート2段組みレイアウト（PCは左右2列、767px以下は1列） */
+.sheet-columns {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(320px, 1.05fr);
+  gap: var(--space-md);
+  align-items: start;
+}
+
+.sheet-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .sheet-columns {
+    grid-template-columns: 1fr;
+  }
+}
