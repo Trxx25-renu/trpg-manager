@@ -1,10 +1,10 @@
 // ============================================================================
-// battle.js [build: 2026-12-29 battle-costs+shortage+breakable-equip+pulse]
+// battle.js [build: 2026-12-29 battle-costs+shortage+breakable-equip+pulse-max]
 // - 使用費用（今回使った/破壊したG）と補填費用（在庫不足分のG）を表示
 // - 在庫が0以下（不足）になった項目を警告表示
 // - 装備中かつ isConsumableCost な装備品（指輪など）を戦闘場に表示
 // - 展開中ジオグラフの一時管理（temp.battle.geograph）
-// - ジオマンサー向け：天・地・人の命脈点カウンター（temp.battle.pulse → 確定反映）
+// - ジオマンサー向け：天・地・人の命脈点＆個別最大値カウンター（temp.battle → 確定反映）
 // - リザルト引き継ぎ（resultDraft）は廃止
 // ============================================================================
 
@@ -55,6 +55,18 @@ function normalizePulse(raw) {
     heaven: Math.max(0, Number(raw?.heaven ?? 0)),
     earth: Math.max(0, Number(raw?.earth ?? 0)),
     human: Math.max(0, Number(raw?.human ?? 0))
+  };
+}
+
+function normalizeMaxPulse(rawGeo) {
+  const fallback = Math.max(0, Number(rawGeo?.maxPulse ?? 3));
+  const src = rawGeo?.maxPulseByDomain && typeof rawGeo.maxPulseByDomain === "object"
+    ? rawGeo.maxPulseByDomain
+    : {};
+  return {
+    heaven: Math.max(0, Number(src.heaven ?? fallback)),
+    earth: Math.max(0, Number(src.earth ?? fallback)),
+    human: Math.max(0, Number(src.human ?? fallback))
   };
 }
 
@@ -174,8 +186,14 @@ export function renderBattle(root, state) {
   const pulse = isSameChar && battleTemp.pulse !== undefined
     ? normalizePulse(battleTemp.pulse)
     : charPulse;
-  const maxPulse = Math.max(0, Number(activeChar.geomancer?.maxPulse ?? 3));
+
+  const charMaxPulse = normalizeMaxPulse(activeChar.geomancer);
+  const maxPulseByDomain = isSameChar && battleTemp.maxPulseByDomain !== undefined
+    ? normalizePulse(battleTemp.maxPulseByDomain)
+    : charMaxPulse;
+
   const pulseSum = pulse.heaven + pulse.earth + pulse.human;
+  const maxPulseSum = maxPulseByDomain.heaven + maxPulseByDomain.earth + maxPulseByDomain.human;
 
   const battleMemo = isSameChar ? String(battleTemp.memo || "") : "";
   const hp = Number(isSameChar && battleTemp.hp !== undefined ? battleTemp.hp : activeChar.hp ?? 30);
@@ -204,6 +222,7 @@ export function renderBattle(root, state) {
       usedEquips,
       geograph: activeGeograph,
       pulse,
+      maxPulseByDomain,
       memo: battleMemo,
       ...patch
     });
@@ -297,9 +316,9 @@ export function renderBattle(root, state) {
         ${showGeomancer ? `
           <div class="card stack" style="padding:10px;background:var(--surface-soft,#f8fafc);gap:8px;">
             <div class="section-head" style="margin-bottom:0;">
-              <strong style="font-size:0.9rem;">命脈点カウンター（天・地・人）</strong>
+              <strong style="font-size:0.9rem;">命脈点カウンター（天・地・人／個別最大値）</strong>
               <span class="target-badge target-badge--subtle tabular-nums">
-                計 ${pulseSum}${maxPulse > 0 ? ` / 上限 ${maxPulse}` : ""}
+                計 ${pulseSum} / 上限計 ${maxPulseSum}
               </span>
             </div>
 
@@ -310,13 +329,28 @@ export function renderBattle(root, state) {
                 { key: "human", label: "人" }
               ].map((p) => {
                 const val = Number(pulse[p.key] || 0);
+                const maxVal = Number(maxPulseByDomain[p.key] || 0);
+                const isOver = maxVal > 0 && val > maxVal;
                 return `
-                  <div class="card" style="padding:8px 10px;background:var(--bg-elevated,#fff);">
-                    <div class="muted" style="font-size:0.78rem;">${p.label}の命脈</div>
+                  <div class="card" style="padding:8px 10px;background:var(--bg-elevated,#fff);${isOver ? "border-color:#dc2626;" : ""}">
+                    <div class="row" style="justify-content:space-between;font-size:0.78rem;">
+                      <span class="muted">${p.label}の命脈</span>
+                      <span class="tabular-nums" style="${isOver ? "color:#dc2626;font-weight:700;" : "color:var(--text-muted,#6b7280);"}">
+                        上限 ${maxVal}
+                      </span>
+                    </div>
                     <div class="row" style="justify-content:space-between;margin-top:4px;gap:4px;">
                       <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-pulse-key="${p.key}" data-pulse-delta="-1" ${val <= 0 ? "disabled" : ""}>-</button>
                       <strong class="tabular-nums" style="min-width:22px;text-align:center;">${val}</strong>
                       <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-pulse-key="${p.key}" data-pulse-delta="1">+</button>
+                    </div>
+                    <div class="row" style="justify-content:space-between;margin-top:6px;gap:4px;font-size:0.75rem;">
+                      <span class="muted">最大値</span>
+                      <div class="row" style="gap:3px;">
+                        <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-pulse-max-key="${p.key}" data-pulse-max-delta="-1" ${maxVal <= 0 ? "disabled" : ""}>-</button>
+                        <span class="tabular-nums" style="min-width:18px;text-align:center;">${maxVal}</span>
+                        <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-pulse-max-key="${p.key}" data-pulse-max-delta="1">+</button>
+                      </div>
                     </div>
                   </div>
                 `;
@@ -324,7 +358,7 @@ export function renderBattle(root, state) {
             </div>
 
             <div class="row" style="gap:6px;flex-wrap:wrap;">
-              <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" id="btn-apply-pulse-to-char">命脈をキャラへ確定反映</button>
+              <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" id="btn-apply-pulse-to-char">命脈・最大値をキャラへ確定反映</button>
               <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-reset-pulse-temp">シート値に戻す</button>
             </div>
           </div>
@@ -507,20 +541,36 @@ export function renderBattle(root, state) {
     });
   });
 
+  // 天・地・人の個別最大値カウンター
+  root.querySelectorAll("[data-pulse-max-key][data-pulse-max-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.pulseMaxKey;
+      const delta = Number(btn.dataset.pulseMaxDelta || 0);
+      if (!key || !["heaven", "earth", "human"].includes(key)) return;
+      const nextMax = {
+        ...maxPulseByDomain,
+        [key]: Math.max(0, Number(maxPulseByDomain[key] || 0) + delta)
+      };
+      syncBattleTemp({ maxPulseByDomain: nextMax });
+    });
+  });
+
   root.querySelector("#btn-apply-pulse-to-char")?.addEventListener("click", () => {
+    const nextMax = normalizePulse(maxPulseByDomain);
     const nextGeo = {
       enabled: true,
-      maxPulse,
+      maxPulse: Math.max(nextMax.heaven, nextMax.earth, nextMax.human),
+      maxPulseByDomain: nextMax,
       pulse: normalizePulse(pulse),
       domains: String(activeChar.geomancer?.domains || "")
     };
     state.updateCharacter(activeChar.id, { geomancer: nextGeo });
-    showToast("命脈点をキャラクターへ確定反映しました");
+    showToast("命脈点と最大値をキャラクターへ確定反映しました");
   });
 
   root.querySelector("#btn-reset-pulse-temp")?.addEventListener("click", () => {
-    syncBattleTemp({ pulse: charPulse });
-    showToast("命脈点をシートの保存値に戻しました");
+    syncBattleTemp({ pulse: charPulse, maxPulseByDomain: charMaxPulse });
+    showToast("命脈点と最大値をシートの保存値に戻しました");
   });
 
   root.querySelectorAll("[data-eq-step]").forEach((btn) => {
