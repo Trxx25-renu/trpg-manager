@@ -1,9 +1,10 @@
 // ============================================================================
-// battle.js [build: 2026-12-29 battle-costs+shortage+breakable-equip]
+// battle.js [build: 2026-12-29 battle-costs+shortage+breakable-equip+pulse]
 // - 使用費用（今回使った/破壊したG）と補填費用（在庫不足分のG）を表示
 // - 在庫が0以下（不足）になった項目を警告表示
 // - 装備中かつ isConsumableCost な装備品（指輪など）を戦闘場に表示
 // - 展開中ジオグラフの一時管理（temp.battle.geograph）
+// - ジオマンサー向け：天・地・人の命脈点カウンター（temp.battle.pulse → 確定反映）
 // - リザルト引き継ぎ（resultDraft）は廃止
 // ============================================================================
 
@@ -49,6 +50,21 @@ function normalizeActiveGeograph(raw) {
   };
 }
 
+function normalizePulse(raw) {
+  return {
+    heaven: Math.max(0, Number(raw?.heaven ?? 0)),
+    earth: Math.max(0, Number(raw?.earth ?? 0)),
+    human: Math.max(0, Number(raw?.human ?? 0))
+  };
+}
+
+function isGeomancerChar(activeChar) {
+  const geo = activeChar?.geomancer;
+  if (geo && typeof geo.enabled === "boolean") return geo.enabled;
+  const skills = Array.isArray(activeChar?.skills) ? activeChar.skills : [];
+  return skills.some((s) => /ジオマンサー|geomancer/i.test(String(s?.name || "")));
+}
+
 function getBreakableEquippedItems(charItems = []) {
   return (Array.isArray(charItems) ? charItems : []).filter(
     (it) =>
@@ -69,10 +85,10 @@ function calcBattleCosts({
   const prices = getRankPriceMap();
   let usedCost = 0;
   let restockCost = 0;
-  let materialUsedCost = 0;
   const shortages = [];
 
   // マテリアルカード
+  let materialUsedCost = 0;
   for (const color of MATERIAL_COLORS) {
     for (const rank of MATERIAL_RANKS) {
       const owned = Math.max(0, Number(ownedCards[color.id]?.[rank.id] || 0));
@@ -152,6 +168,15 @@ export function renderBattle(root, state) {
   const activeGeograph = isSameChar
     ? normalizeActiveGeograph(battleTemp.geograph)
     : normalizeActiveGeograph(null);
+
+  const showGeomancer = isGeomancerChar(activeChar);
+  const charPulse = normalizePulse(activeChar.geomancer?.pulse);
+  const pulse = isSameChar && battleTemp.pulse !== undefined
+    ? normalizePulse(battleTemp.pulse)
+    : charPulse;
+  const maxPulse = Math.max(0, Number(activeChar.geomancer?.maxPulse ?? 3));
+  const pulseSum = pulse.heaven + pulse.earth + pulse.human;
+
   const battleMemo = isSameChar ? String(battleTemp.memo || "") : "";
   const hp = Number(isSameChar && battleTemp.hp !== undefined ? battleTemp.hp : activeChar.hp ?? 30);
   const maxHp = Number(activeChar.maxHp ?? 30);
@@ -178,6 +203,7 @@ export function renderBattle(root, state) {
       usedItems,
       usedEquips,
       geograph: activeGeograph,
+      pulse,
       memo: battleMemo,
       ...patch
     });
@@ -267,6 +293,42 @@ export function renderBattle(root, state) {
           <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-geo-preset="溶岩">溶岩</button>
           <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-save-geograph">展開を反映</button>
         </div>
+
+        ${showGeomancer ? `
+          <div class="card stack" style="padding:10px;background:var(--surface-soft,#f8fafc);gap:8px;">
+            <div class="section-head" style="margin-bottom:0;">
+              <strong style="font-size:0.9rem;">命脈点カウンター（天・地・人）</strong>
+              <span class="target-badge target-badge--subtle tabular-nums">
+                計 ${pulseSum}${maxPulse > 0 ? ` / 上限 ${maxPulse}` : ""}
+              </span>
+            </div>
+
+            <div class="grid-3">
+              ${[
+                { key: "heaven", label: "天" },
+                { key: "earth", label: "地" },
+                { key: "human", label: "人" }
+              ].map((p) => {
+                const val = Number(pulse[p.key] || 0);
+                return `
+                  <div class="card" style="padding:8px 10px;background:var(--bg-elevated,#fff);">
+                    <div class="muted" style="font-size:0.78rem;">${p.label}の命脈</div>
+                    <div class="row" style="justify-content:space-between;margin-top:4px;gap:4px;">
+                      <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-pulse-key="${p.key}" data-pulse-delta="-1" ${val <= 0 ? "disabled" : ""}>-</button>
+                      <strong class="tabular-nums" style="min-width:22px;text-align:center;">${val}</strong>
+                      <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-pulse-key="${p.key}" data-pulse-delta="1">+</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" id="btn-apply-pulse-to-char">命脈をキャラへ確定反映</button>
+              <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" id="btn-reset-pulse-temp">シート値に戻す</button>
+            </div>
+          </div>
+        ` : ""}
       </section>
 
       <!-- 装備中の破壊・消費候補（指輪など） -->
@@ -431,6 +493,36 @@ export function renderBattle(root, state) {
     saveGeograph({ name: "", domain: "" });
   });
 
+  // 天・地・人の命脈点カウンター
+  root.querySelectorAll("[data-pulse-key][data-pulse-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.pulseKey;
+      const delta = Number(btn.dataset.pulseDelta || 0);
+      if (!key || !["heaven", "earth", "human"].includes(key)) return;
+      const nextPulse = {
+        ...pulse,
+        [key]: Math.max(0, Number(pulse[key] || 0) + delta)
+      };
+      syncBattleTemp({ pulse: nextPulse });
+    });
+  });
+
+  root.querySelector("#btn-apply-pulse-to-char")?.addEventListener("click", () => {
+    const nextGeo = {
+      enabled: true,
+      maxPulse,
+      pulse: normalizePulse(pulse),
+      domains: String(activeChar.geomancer?.domains || "")
+    };
+    state.updateCharacter(activeChar.id, { geomancer: nextGeo });
+    showToast("命脈点をキャラクターへ確定反映しました");
+  });
+
+  root.querySelector("#btn-reset-pulse-temp")?.addEventListener("click", () => {
+    syncBattleTemp({ pulse: charPulse });
+    showToast("命脈点をシートの保存値に戻しました");
+  });
+
   root.querySelectorAll("[data-eq-step]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.eqId;
@@ -494,7 +586,13 @@ export function renderBattle(root, state) {
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  return String(str).replace(/[&<>"']/g, (m) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[m]));
 }
 
 function escapeAttr(str) {
