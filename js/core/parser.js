@@ -1,50 +1,201 @@
-export function normalizeCharacter(raw) {
-  const c = raw && typeof raw === "object" ? raw : {};
-  return {
-    id: c.id || `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    name: String(c.name || "名称未設定"),
-    isTestData: Boolean(c.isTestData),
-    race: String(c.race || ""),
-    level: Number(c.level || 1),
-    exp: c.exp !== undefined && c.exp !== "" ? Number(c.exp) : 3000,
-    money: c.money !== undefined && c.money !== "" ? Number(c.money) : 1200,
-    honor: c.honor !== undefined && c.honor !== "" ? Number(c.honor) : 0,
-    hp: Number(c.hp ?? c.maxHp ?? 30),
-    maxHp: Number(c.maxHp ?? c.hp ?? 30),
-    tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
-    raceFeature: String(c.raceFeature || ""),
-    generalSkills: String(c.generalSkills || ""),
-    title: String(c.title || ""),
-    specialAbilities: String(c.specialAbilities || ""),
-    memo: String(c.memo || ""),
-    updatedAt: c.updatedAt || new Date().toISOString(),
-    growthHistory: Array.isArray(c.growthHistory) ? c.growthHistory : [],
-    portraits: {
-      "00.通常": "",
-      "01.笑顔": "",
-      "02.困惑": "",
-      "03.戦闘": "",
-      ...(c.portraits || {})
-    },
-    items: Array.isArray(c.items) ? c.items : [],
-    skills: Array.isArray(c.skills) ? c.skills : []
-  };
+import { loadPersistentData, savePersistentData, loadTempData, saveTempData } from "./storage.js";
+import { normalizeCharacter } from "./parser.js";
+import { normalizeMasterData, normalizeMaterialCards } from "./masterData.js";
+
+function normalizeCharColors(rawColors, fallbackAccent = "") {
+  const primary = String(rawColors?.primary || fallbackAccent || "").trim();
+  const secondary = String(rawColors?.secondary || "").trim();
+  return { primary, secondary };
 }
 
-export function parseImportPayload(jsonText) {
-  const parsed = JSON.parse(jsonText);
-  if (Array.isArray(parsed)) {
-    return { characters: parsed.map(normalizeCharacter) };
+class AppState {
+  constructor() {
+    this.persistent = loadPersistentData();
+    this.temp = loadTempData();
+    this.route = "home";
+    this.listeners = new Set();
+
+    this.persistent.master = normalizeMasterData(this.persistent.master);
+    this.persistent.characters = (this.persistent.characters || []).map((c) => {
+      const normalized = normalizeCharacter(c);
+      return {
+        ...normalized,
+        skills: Array.isArray(c.skills) ? c.skills : normalized.skills || [],
+        generalSkills: Array.isArray(c.generalSkills) ? c.generalSkills : normalized.generalSkills || [],
+        items: Array.isArray(c.items) ? c.items : normalized.items || [],
+        growthHistory: Array.isArray(c.growthHistory) ? c.growthHistory : normalized.growthHistory || [],
+        materialCards: normalizeMaterialCards(c.materialCards),
+        colors: normalizeCharColors(c.colors, c.accent)
+      };
+    });
+    this.persistent.results = Array.isArray(this.persistent.results) ? this.persistent.results : [];
+    this.persistent.notes = Array.isArray(this.persistent.notes) ? this.persistent.notes : [];
   }
-  if (parsed && Array.isArray(parsed.characters)) {
-    return {
-      characters: parsed.characters.map(normalizeCharacter),
-      results: Array.isArray(parsed.results) ? parsed.results : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : []
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  notify() {
+    this.applyAppearance();
+    for (const fn of this.listeners) fn(this);
+  }
+
+  applyAppearance() {
+    const { theme, compact, accent, editMode } = this.persistent.settings;
+    const active = this.getActiveCharacter?.();
+    const primaryColor = active?.colors?.primary || accent || "";
+    const secondaryColor = active?.colors?.secondary || "";
+
+    document.documentElement.dataset.theme = theme || "light";
+    document.documentElement.dataset.compact = compact ? "true" : "false";
+
+    if (primaryColor) {
+      document.documentElement.style.setProperty("--accent", primaryColor);
+    } else {
+      document.documentElement.style.removeProperty("--accent");
+    }
+
+    if (secondaryColor) {
+      document.documentElement.style.setProperty("--accent-sub", secondaryColor);
+    } else {
+      document.documentElement.style.removeProperty("--accent-sub");
+    }
+
+    document.body.classList.toggle("is-editing", Boolean(editMode));
+  }
+
+  getActiveCharacter() {
+    const id = this.persistent.settings.activeCharacterId;
+    return this.persistent.characters.find((c) => c.id === id) || this.persistent.characters[0] || null;
+  }
+
+  setActiveCharacter(id) {
+    this.persistent.settings.activeCharacterId = id;
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  upsertCharacter(raw) {
+    const prev = this.persistent.characters.find((c) => c.id === raw?.id);
+    const charObj = normalizeCharacter(raw);
+    const merged = {
+      ...charObj,
+      skills: Array.isArray(raw?.skills) ? raw.skills : prev?.skills || charObj.skills || [],
+      generalSkills: Array.isArray(raw?.generalSkills) ? raw.generalSkills : prev?.generalSkills || charObj.generalSkills || [],
+      items: Array.isArray(raw?.items) ? raw.items : prev?.items || charObj.items || [],
+      growthHistory: Array.isArray(raw?.growthHistory) ? raw.growthHistory : prev?.growthHistory || charObj.growthHistory || [],
+      materialCards: normalizeMaterialCards(raw?.materialCards ?? prev?.materialCards),
+      colors: normalizeCharColors(raw?.colors ?? prev?.colors, raw?.accent ?? prev?.accent)
     };
+
+    const idx = this.persistent.characters.findIndex((c) => c.id === merged.id);
+    if (idx >= 0) {
+      this.persistent.characters[idx] = merged;
+    } else {
+      this.persistent.characters.push(merged);
+    }
+    if (!this.persistent.settings.activeCharacterId) {
+      this.persistent.settings.activeCharacterId = merged.id;
+    }
+    savePersistentData(this.persistent);
+    this.notify();
+    return merged;
   }
-  if (parsed && parsed.name) {
-    return { characters: [normalizeCharacter(parsed)] };
+
+  updateCharacter(id, patch) {
+    const idx = this.persistent.characters.findIndex((c) => c.id === id);
+    if (idx < 0) return null;
+    const current = this.persistent.characters[idx];
+    const next = {
+      ...current,
+      ...patch,
+      materialCards: patch && "materialCards" in patch
+        ? normalizeMaterialCards(patch.materialCards)
+        : normalizeMaterialCards(current.materialCards),
+      colors: patch && "colors" in patch
+        ? normalizeCharColors(patch.colors, current.colors?.primary)
+        : normalizeCharColors(current.colors, current.accent)
+    };
+    this.persistent.characters[idx] = next;
+    savePersistentData(this.persistent);
+    this.notify();
+    return next;
   }
-  throw new Error("対応していないJSON形式です。");
+
+  updateMaster(patch) {
+    this.persistent.master = normalizeMasterData({
+      ...this.persistent.master,
+      ...patch
+    });
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  deleteCharacter(id) {
+    this.persistent.characters = this.persistent.characters.filter((c) => c.id !== id);
+    if (this.persistent.settings.activeCharacterId === id) {
+      this.persistent.settings.activeCharacterId = this.persistent.characters[0]?.id || null;
+    }
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  updateSettings(patch) {
+    this.persistent.settings = { ...this.persistent.settings, ...patch };
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  updateTempBattle(patch) {
+    this.temp.battle = { ...this.temp.battle, ...patch };
+    saveTempData(this.temp);
+    this.notify();
+  }
+
+  updateSsDraft(patch) {
+    this.temp.ssDraft = { ...this.temp.ssDraft, ...patch };
+    saveTempData(this.temp);
+  }
+
+  addResult(entry, applyToCharacter = false) {
+    this.persistent.results.unshift(entry);
+    if (applyToCharacter && entry.characterId) {
+      const charObj = this.persistent.characters.find((c) => c.id === entry.characterId);
+      if (charObj) {
+        charObj.exp = Number(charObj.exp || 0) + Number(entry.exp || 0);
+        charObj.honor = Number(charObj.honor || 0) + Number(entry.honor || 0);
+        charObj.money = Number(charObj.money || 0) + Number(entry.money || 0);
+        charObj.growthHistory = [
+          {
+            id: entry.id,
+            date: entry.date,
+            title: entry.title,
+            exp: Number(entry.exp || 0),
+            money: Number(entry.money || 0),
+            honor: Number(entry.honor || 0),
+            growth: entry.growth || ""
+          },
+          ...(Array.isArray(charObj.growthHistory) ? charObj.growthHistory : [])
+        ];
+      }
+    }
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  addNote(note) {
+    this.persistent.notes.unshift(note);
+    savePersistentData(this.persistent);
+    this.notify();
+  }
+
+  deleteNote(id) {
+    this.persistent.notes = this.persistent.notes.filter((n) => n.id !== id);
+    savePersistentData(this.persistent);
+    this.notify();
+  }
 }
+
+export const state = new AppState();
