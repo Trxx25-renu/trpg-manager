@@ -1,7 +1,16 @@
+// ============================================================================
+// state.js [build: 2026-12-29 colors+master+guard]
+// - loadPersistentData / loadTempData が null/undefined でも落ちないようガード
+// - 共通マスター（masterData.js）とキャラ別マテリアルカードの正規化
+// - テキセ用2色カラー（colors.primary / colors.secondary -> --accent / --accent-sub）
+// - リザルト反映時の growthHistory 追記に対応
+// ============================================================================
+
 import { loadPersistentData, savePersistentData, loadTempData, saveTempData } from "./storage.js";
 import { normalizeCharacter } from "./parser.js";
 import { normalizeMasterData, normalizeMaterialCards } from "./masterData.js";
 
+// キャラの2色カラー（1色目: メイン / 2色目: サブ）を正規化
 function normalizeCharColors(rawColors, fallbackAccent = "") {
   const primary = String(rawColors?.primary || fallbackAccent || "").trim();
   const secondary = String(rawColors?.secondary || "").trim();
@@ -10,14 +19,17 @@ function normalizeCharColors(rawColors, fallbackAccent = "") {
 
 class AppState {
   constructor() {
-    this.persistent = loadPersistentData();
-    this.temp = loadTempData();
+    // アップロード直後や空ストレージでも落ちないようオブジェクト化を保証
+    this.persistent = loadPersistentData() || {};
+    this.temp = loadTempData() || {};
     this.route = "home";
     this.listeners = new Set();
 
     this.persistent.settings = this.persistent.settings || {};
     this.persistent.master = normalizeMasterData(this.persistent.master);
-    this.persistent.characters = (this.persistent.characters || []).map((c) => {
+
+    const rawChars = Array.isArray(this.persistent.characters) ? this.persistent.characters : [];
+    this.persistent.characters = rawChars.map((c) => {
       const normalized = normalizeCharacter(c);
       return {
         ...normalized,
@@ -29,6 +41,7 @@ class AppState {
         colors: normalizeCharColors(c.colors, c.accent)
       };
     });
+
     this.persistent.results = Array.isArray(this.persistent.results) ? this.persistent.results : [];
     this.persistent.notes = Array.isArray(this.persistent.notes) ? this.persistent.notes : [];
   }
@@ -43,6 +56,7 @@ class AppState {
     for (const fn of this.listeners) fn(this);
   }
 
+  // テーマ・コンパクト表示・選択中キャラの2色カラーをCSS変数へ反映
   applyAppearance() {
     const settings = this.persistent.settings || {};
     const { theme, compact, accent, editMode } = settings;
@@ -106,6 +120,7 @@ class AppState {
     return merged;
   }
 
+  // sheet.js / battle.js からの部分更新（マテリアルカード・2色カラーを保持して保存）
   updateCharacter(id, patch) {
     const idx = this.persistent.characters.findIndex((c) => c.id === id);
     if (idx < 0) return null;
@@ -126,6 +141,7 @@ class AppState {
     return next;
   }
 
+  // settings.js からの共通マスター更新
   updateMaster(patch) {
     this.persistent.master = normalizeMasterData({
       ...this.persistent.master,
