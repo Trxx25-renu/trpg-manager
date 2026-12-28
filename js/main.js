@@ -17,6 +17,10 @@ const ROUTES = {
   settings: renderSettings
 };
 
+function navigateTo(route) {
+  window.location.hash = `#${route}`;
+}
+
 function renderApp() {
   const route = getRouteFromHash();
   state.route = route;
@@ -25,6 +29,11 @@ function renderApp() {
 
   const activeChar = state.getActiveCharacter();
   updateHeaderNavigation(route, activeChar?.name || "");
+
+  const headerRoot = document.getElementById("app-header");
+  if (headerRoot) {
+    renderAppHeader(headerRoot, state, navigateTo);
+  }
 
   const renderer = ROUTES[route] || renderHome;
   renderer(root, state);
