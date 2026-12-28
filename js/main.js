@@ -6,7 +6,7 @@ import { renderBattle } from "./pages/battle.js";
 import { renderResult } from "./pages/result.js";
 import { renderNotes } from "./pages/notes.js";
 import { renderSettings } from "./pages/settings.js";
-import { renderAppHeader } from "./components/header.js";
+import { renderContextBar } from "./components/header.js";
 
 const ROUTES = {
   home: renderHome,
@@ -30,9 +30,9 @@ function renderApp() {
   const activeChar = state.getActiveCharacter();
   updateHeaderNavigation(route, activeChar?.name || "");
 
-  const headerRoot = document.getElementById("app-header");
-  if (headerRoot) {
-    renderAppHeader(headerRoot, state, navigateTo);
+  const headerContext = document.getElementById("header-context");
+  if (headerContext) {
+    renderContextBar(headerContext, state, navigateTo);
   }
 
   const renderer = ROUTES[route] || renderHome;
