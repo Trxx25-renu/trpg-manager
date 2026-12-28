@@ -1,9 +1,10 @@
 // ============================================================================
-// battle.js [build: 2026-12-29 material-cards+geograph-temp]
-// - 赤・緑・黒・白・金 × B/A/S/SS マテリアルカード消費カウントとGコスト自動計算
-// - 消耗品マスターの消費数管理とGコスト自動計算
+// battle.js [build: 2026-12-29 battle-costs+shortage+breakable-equip]
+// - 使用費用（今回使った/破壊したG）と補填費用（在庫不足分のG）を表示
+// - 在庫が0以下（不足）になった項目を警告表示
+// - 装備中かつ isConsumableCost な装備品（指輪など）を戦闘場に表示
 // - 展開中ジオグラフの一時管理（temp.battle.geograph）
-// - リザルト画面への消耗品費・明細引き継ぎ（temp.resultDraft）
+// - リザルト引き継ぎ（resultDraft）は廃止
 // ============================================================================
 
 import { showToast } from "../components/toast.js";
@@ -31,7 +32,7 @@ function normalizeUsedMaterials(raw) {
   return base;
 }
 
-function normalizeUsedItems(raw) {
+function normalizeCountMap(raw) {
   if (!raw || typeof raw !== "object") return {};
   const out = {};
   for (const [id, count] of Object.entries(raw)) {
@@ -48,44 +49,87 @@ function normalizeActiveGeograph(raw) {
   };
 }
 
-function calcUsedMaterialsCost(usedMaterials) {
+function getBreakableEquippedItems(charItems = []) {
+  return (Array.isArray(charItems) ? charItems : []).filter(
+    (it) =>
+      (it.category || "equipment") === "equipment" &&
+      Boolean(it.equipped) &&
+      Boolean(it.isConsumableCost)
+  );
+}
+
+function calcBattleCosts({
+  ownedCards,
+  usedMaterials,
+  masterItems,
+  usedItems,
+  breakableEquips,
+  usedEquips
+}) {
   const prices = getRankPriceMap();
-  let total = 0;
+  let usedCost = 0;
+  let restockCost = 0;
+  let materialUsedCost = 0;
+  const shortages = [];
+
+  // マテリアルカード
   for (const color of MATERIAL_COLORS) {
     for (const rank of MATERIAL_RANKS) {
-      total += Number(usedMaterials[color.id]?.[rank.id] || 0) * prices[rank.id];
+      const owned = Math.max(0, Number(ownedCards[color.id]?.[rank.id] || 0));
+      const used = Math.max(0, Number(usedMaterials[color.id]?.[rank.id] || 0));
+      const price = prices[rank.id];
+      const cost = used * price;
+      usedCost += cost;
+      materialUsedCost += cost;
+      if (used > owned) {
+        const lack = used - owned;
+        restockCost += lack * price;
+        shortages.push({ label: `${color.label}${rank.label}`, lack, cost: lack * price });
+      }
     }
   }
-  return total;
-}
 
-function calcUsedItemsCost(usedItems, masterItems) {
-  let total = 0;
+  // 消耗品マスター
+  let itemUsedCost = 0;
   for (const item of masterItems) {
-    const count = Math.max(0, Number(usedItems[item.id] || 0));
-    total += count * Math.max(0, Number(item.unitPrice || 0));
-  }
-  return total;
-}
-
-function formatMaterialSummary(usedMaterials) {
-  const parts = [];
-  for (const color of MATERIAL_COLORS) {
-    for (const rank of MATERIAL_RANKS) {
-      const n = Number(usedMaterials[color.id]?.[rank.id] || 0);
-      if (n > 0) parts.push(`${color.label}${rank.label}×${n}`);
+    const owned = Math.max(0, Number(item.quantity ?? item.stock ?? 0));
+    const used = Math.max(0, Number(usedItems[item.id] || 0));
+    const price = Math.max(0, Number(item.unitPrice || 0));
+    const cost = used * price;
+    usedCost += cost;
+    itemUsedCost += cost;
+    if (used > owned) {
+      const lack = used - owned;
+      restockCost += lack * price;
+      shortages.push({ label: item.name, lack, cost: lack * price });
     }
   }
-  return parts;
-}
 
-function formatItemSummary(usedItems, masterItems) {
-  const parts = [];
-  for (const item of masterItems) {
-    const n = Math.max(0, Number(usedItems[item.id] || 0));
-    if (n > 0) parts.push(`${item.name}×${n}`);
+  // 装備中の破壊・消費候補（指輪など）
+  let equipUsedCost = 0;
+  for (const eq of breakableEquips) {
+    const id = eq.id || eq.name;
+    const owned = Math.max(0, Number(eq.quantity ?? 1));
+    const used = Math.max(0, Number(usedEquips[id] || 0));
+    const price = Math.max(0, Number(eq.unitPrice || 0));
+    const cost = used * price;
+    usedCost += cost;
+    equipUsedCost += cost;
+    if (used > owned) {
+      const lack = used - owned;
+      restockCost += lack * price;
+      shortages.push({ label: eq.name || "装備品", lack, cost: lack * price });
+    }
   }
-  return parts;
+
+  return {
+    usedCost,
+    restockCost,
+    materialUsedCost,
+    itemUsedCost,
+    equipUsedCost,
+    shortages
+  };
 }
 
 export function renderBattle(root, state) {
@@ -103,9 +147,8 @@ export function renderBattle(root, state) {
   const usedMaterials = isSameChar
     ? normalizeUsedMaterials(battleTemp.usedMaterials)
     : createEmptyMaterialCards();
-  const usedItems = isSameChar
-    ? normalizeUsedItems(battleTemp.usedItems)
-    : {};
+  const usedItems = isSameChar ? normalizeCountMap(battleTemp.usedItems) : {};
+  const usedEquips = isSameChar ? normalizeCountMap(battleTemp.usedEquips) : {};
   const activeGeograph = isSameChar
     ? normalizeActiveGeograph(battleTemp.geograph)
     : normalizeActiveGeograph(null);
@@ -116,13 +159,16 @@ export function renderBattle(root, state) {
   const masterItems = (state.persistent?.master?.items || []).filter(
     (it) => (it.category || "consumable") === "consumable"
   );
+  const breakableEquips = getBreakableEquippedItems(activeChar.items);
 
-  const materialCost = calcUsedMaterialsCost(usedMaterials);
-  const itemCost = calcUsedItemsCost(usedItems, masterItems);
-  const totalCost = materialCost + itemCost;
-
-  const materialParts = formatMaterialSummary(usedMaterials);
-  const itemParts = formatItemSummary(usedItems, masterItems);
+  const costs = calcBattleCosts({
+    ownedCards,
+    usedMaterials,
+    masterItems,
+    usedItems,
+    breakableEquips,
+    usedEquips
+  });
 
   const syncBattleTemp = (patch = {}) => {
     state.updateTempBattle?.({
@@ -130,6 +176,7 @@ export function renderBattle(root, state) {
       hp,
       usedMaterials,
       usedItems,
+      usedEquips,
       geograph: activeGeograph,
       memo: battleMemo,
       ...patch
@@ -157,16 +204,30 @@ export function renderBattle(root, state) {
           </div>
 
           <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
-            <div class="muted" style="font-size:0.82rem;">マテリアルカード消費額</div>
-            <strong class="tabular-nums" style="font-size:1.15rem;">${materialCost.toLocaleString("ja-JP")}G</strong>
+            <div class="muted" style="font-size:0.82rem;">使用費用（今回）</div>
+            <strong class="tabular-nums" style="font-size:1.15rem;">${costs.usedCost.toLocaleString("ja-JP")}G</strong>
+            <div class="muted" style="font-size:0.75rem;">
+              カード ${costs.materialUsedCost.toLocaleString("ja-JP")} / 消耗 ${costs.itemUsedCost.toLocaleString("ja-JP")} / 装備 ${costs.equipUsedCost.toLocaleString("ja-JP")}
+            </div>
           </div>
 
-          <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);">
-            <div class="muted" style="font-size:0.82rem;">消耗品費合計（G）</div>
-            <strong class="tabular-nums" style="font-size:1.15rem;">${totalCost.toLocaleString("ja-JP")}G</strong>
-            <span class="muted" style="font-size:0.78rem;">（アイテム ${itemCost.toLocaleString("ja-JP")}G）</span>
+          <div class="card" style="padding:12px;background:var(--surface-soft,#f8fafc);${costs.restockCost > 0 ? "border-color:#dc2626;" : ""}">
+            <div class="muted" style="font-size:0.82rem;">補填費用（在庫不足分）</div>
+            <strong class="tabular-nums" style="font-size:1.15rem;${costs.restockCost > 0 ? "color:#dc2626;" : ""}">
+              ${costs.restockCost.toLocaleString("ja-JP")}G
+            </strong>
+            <div class="muted" style="font-size:0.75rem;">
+              ${costs.shortages.length ? `不足 ${costs.shortages.length} 件` : "在庫OK"}
+            </div>
           </div>
         </div>
+
+        ${costs.shortages.length ? `
+          <div style="font-size:0.82rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px;">
+            <strong>在庫不足（要補填）：</strong>
+            ${costs.shortages.map((s) => `${escapeHtml(s.label)} ×${s.lack}（${s.cost.toLocaleString("ja-JP")}G）`).join("、")}
+          </div>
+        ` : ""}
       </section>
 
       <!-- 展開中のジオグラフ（戦闘画面で一時管理） -->
@@ -208,6 +269,43 @@ export function renderBattle(root, state) {
         </div>
       </section>
 
+      <!-- 装備中の破壊・消費候補（指輪など） -->
+      <section class="card stack">
+        <div class="section-head">
+          <h2 class="card__title">装備中の破壊・消費候補（指輪など）</h2>
+          <span class="target-badge target-badge--subtle tabular-nums">${costs.equipUsedCost.toLocaleString("ja-JP")}G</span>
+        </div>
+
+        ${breakableEquips.length ? `
+          <div class="kv-list">
+            ${breakableEquips.map((eq) => {
+              const id = eq.id || eq.name;
+              const owned = Math.max(0, Number(eq.quantity ?? 1));
+              const used = Number(usedEquips[id] || 0);
+              const remain = owned - used;
+              const price = Math.max(0, Number(eq.unitPrice || 0));
+              return `
+                <div class="kv-row" style="gap:10px;flex-wrap:wrap;">
+                  <span class="kv-label">
+                    ${escapeHtml(eq.name || "装備品")}
+                    <span class="muted tabular-nums" style="margin-left:6px;">${price.toLocaleString("ja-JP")}G</span>
+                    <span class="tabular-nums" style="margin-left:6px;font-size:0.76rem;${remain < 0 ? "color:#dc2626;font-weight:700;" : "color:var(--text-muted,#6b7280);"}">
+                      残 ${remain} / 所持 ${owned}${remain < 0 ? "（不足）" : ""}
+                    </span>
+                  </span>
+                  <div class="row" style="gap:6px;">
+                    <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-eq-step="-1" data-eq-id="${escapeAttr(id)}" ${used <= 0 ? "disabled" : ""}>-</button>
+                    <span class="tabular-nums" style="min-width:24px;text-align:center;">${used}</span>
+                    <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-eq-step="1" data-eq-id="${escapeAttr(id)}">+</button>
+                    <span class="muted tabular-nums" style="min-width:72px;text-align:right;">${(used * price).toLocaleString("ja-JP")}G</span>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : `<span class="muted">対象となる装備品はありません（装備品で「装備中」かつ「消耗品計上可」をONにすると表示されます）。</span>`}
+      </section>
+
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">マテリアルカード消費（赤・緑・黒・白・金 × B/A/S/SS）</h2>
@@ -229,10 +327,11 @@ export function renderBattle(root, state) {
             <tbody>
               ${MATERIAL_COLORS.map((c) => `
                 <tr>
-                  <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">${c.label}</th>${MATERIAL_RANKS.map((r) => {
+                  <th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border,#e5e7eb);">${c.label}</th>
+                  ${MATERIAL_RANKS.map((r) => {
                     const owned = Number(ownedCards[c.id]?.[r.id] || 0);
                     const used = Number(usedMaterials[c.id]?.[r.id] || 0);
-                    const remain = Math.max(0, owned - used);
+                    const remain = owned - used;
                     return `
                       <td style="padding:6px 4px;border-bottom:1px solid var(--border,#e5e7eb);">
                         <div class="row" style="justify-content:center;gap:4px;">
@@ -240,7 +339,7 @@ export function renderBattle(root, state) {
                           <span class="tabular-nums" style="min-width:20px;">${used}</span>
                           <button type="button" class="pill-btn pill-btn--soft pill-btn--sm" data-mc-step="1" data-color="${c.id}" data-rank="${r.id}">+</button>
                         </div>
-                        <div class="muted tabular-nums" style="font-size:0.72rem;margin-top:2px;">
+                        <div class="tabular-nums" style="font-size:0.72rem;margin-top:2px;${remain < 0 ? "color:#dc2626;font-weight:700;" : "color:var(--text-muted,#6b7280);"}">
                           残 ${remain} / 所持 ${owned}
                         </div>
                       </td>
@@ -256,19 +355,24 @@ export function renderBattle(root, state) {
       <section class="card stack">
         <div class="section-head">
           <h2 class="card__title">消耗品マスター消費</h2>
-          <span class="target-badge target-badge--subtle tabular-nums">${itemCost.toLocaleString("ja-JP")}G</span>
+          <span class="target-badge target-badge--subtle tabular-nums">${costs.itemUsedCost.toLocaleString("ja-JP")}G</span>
         </div>
 
         ${masterItems.length ? `
           <div class="kv-list">
             ${masterItems.map((it) => {
+              const owned = Math.max(0, Number(it.quantity ?? it.stock ?? 0));
               const count = Number(usedItems[it.id] || 0);
+              const remain = owned - count;
               const price = Math.max(0, Number(it.unitPrice || 0));
               return `
                 <div class="kv-row" style="gap:10px;flex-wrap:wrap;">
                   <span class="kv-label">
                     ${escapeHtml(it.name)}
                     <span class="muted tabular-nums" style="margin-left:6px;">${price.toLocaleString("ja-JP")}G</span>
+                    <span class="tabular-nums" style="margin-left:6px;font-size:0.76rem;${remain < 0 ? "color:#dc2626;font-weight:700;" : "color:var(--text-muted,#6b7280);"}">
+                      残 ${remain} / 所持 ${owned}
+                    </span>
                   </span>
                   <div class="row" style="gap:6px;">
                     <button type="button" class="pill-btn pill-btn--ghost pill-btn--sm" data-item-step="-1" data-item-id="${escapeAttr(it.id)}" ${count <= 0 ? "disabled" : ""}>-</button>
@@ -284,15 +388,12 @@ export function renderBattle(root, state) {
       </section>
 
       <section class="card stack">
-        <h2 class="card__title">戦闘メモ・リザルト反映</h2>
+        <h2 class="card__title">戦闘メモ・反映</h2>
         <textarea class="textarea" id="battle-memo" placeholder="ラウンド経過や戦利品メモ">${escapeHtml(battleMemo)}</textarea>
 
         <div class="row" style="gap:8px;flex-wrap:wrap;">
           <button type="button" class="pill-btn pill-btn--soft" id="btn-apply-materials-to-char">
             マテリアルカード消費をキャラ所持数へ確定反映
-          </button>
-          <button type="button" class="pill-btn" id="btn-send-to-result">
-            消耗品費（-${totalCost.toLocaleString("ja-JP")}G）をリザルトへ引き継ぐ
           </button>
         </div>
       </section>
@@ -302,4 +403,100 @@ export function renderBattle(root, state) {
   root.querySelectorAll("[data-hp-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nextHp = Math.max(0, hp + Number(btn.dataset.hpDelta || 0));
-      syncBattle
+      syncBattleTemp({ hp: nextHp });
+    });
+  });
+
+  const saveGeograph = (nextGeo) => {
+    syncBattleTemp({ geograph: normalizeActiveGeograph(nextGeo) });
+    showToast(nextGeo.name ? `「${nextGeo.name}」を展開しました` : "ジオグラフを解除しました");
+  };
+
+  root.querySelector("#btn-save-geograph")?.addEventListener("click", () => {
+    saveGeograph({
+      name: root.querySelector("#battle-geograph-name")?.value || "",
+      domain: root.querySelector("#battle-geograph-domain")?.value || ""
+    });
+  });
+
+  root.querySelectorAll("[data-geo-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const presetName = btn.dataset.geoPreset || "";
+      const currentDomain = root.querySelector("#battle-geograph-domain")?.value || "";
+      saveGeograph({ name: presetName, domain: currentDomain });
+    });
+  });
+
+  root.querySelector("#btn-clear-geograph")?.addEventListener("click", () => {
+    saveGeograph({ name: "", domain: "" });
+  });
+
+  root.querySelectorAll("[data-eq-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.eqId;
+      const delta = Number(btn.dataset.eqStep || 0);
+      const nextCount = Math.max(0, Number(usedEquips[id] || 0) + delta);
+      if (nextCount === 0) {
+        delete usedEquips[id];
+      } else {
+        usedEquips[id] = nextCount;
+      }
+      syncBattleTemp({ usedEquips });
+    });
+  });
+
+  root.querySelectorAll("[data-mc-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const color = btn.dataset.color;
+      const rank = btn.dataset.rank;
+      const delta = Number(btn.dataset.mcStep || 0);
+      const current = Number(usedMaterials[color]?.[rank] || 0);
+      usedMaterials[color][rank] = Math.max(0, current + delta);
+      syncBattleTemp({ usedMaterials });
+    });
+  });
+
+  root.querySelector("#btn-reset-used-materials")?.addEventListener("click", () => {
+    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
+    showToast("マテリアルカード消費をリセットしました");
+  });
+
+  root.querySelectorAll("[data-item-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.itemId;
+      const delta = Number(btn.dataset.itemStep || 0);
+      const nextCount = Math.max(0, Number(usedItems[id] || 0) + delta);
+      if (nextCount === 0) {
+        delete usedItems[id];
+      } else {
+        usedItems[id] = nextCount;
+      }
+      syncBattleTemp({ usedItems });
+    });
+  });
+
+  root.querySelector("#battle-memo")?.addEventListener("change", (e) => {
+    syncBattleTemp({ memo: String(e.target.value || "") });
+  });
+
+  root.querySelector("#btn-apply-materials-to-char")?.addEventListener("click", () => {
+    const nextOwned = normalizeMaterialCards(ownedCards);
+    for (const color of MATERIAL_COLORS) {
+      for (const rank of MATERIAL_RANKS) {
+        const used = Number(usedMaterials[color.id]?.[rank.id] || 0);
+        nextOwned[color.id][rank.id] = Math.max(0, nextOwned[color.id][rank.id] - used);
+      }
+    }
+    state.updateCharacter(activeChar.id, { materialCards: nextOwned });
+    syncBattleTemp({ usedMaterials: createEmptyMaterialCards() });
+    showToast("マテリアルカードの所持数を更新しました");
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+function escapeAttr(str) {
+  return escapeHtml(str);
+}
