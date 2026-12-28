@@ -1,160 +1,124 @@
-import { todayISO } from "../core/datetime.js";
 import { showToast } from "../components/toast.js";
 
-export function renderResult(root, state) {
-  const chars = state.persistent.characters || [];
-  const activeChar = state.getActiveCharacter();
-  const selectedId = activeChar?.id || chars[0]?.id || "";
-  const selectedChar = chars.find((c) => c.id === selectedId) || null;
-  const results = state.persistent.results || [];
+export function renderBattle(root, state) {
+  const charObj = state.getActiveCharacter();
+  const battle = state.temp?.battle || {};
+
+  const hp = Number(battle.hp ?? charObj?.hp ?? 30);
+  const maxHp = Number(battle.maxHp ?? charObj?.maxHp ?? 30);
+  const mp = Number(battle.mp ?? 0);
+  const round = Number(battle.round ?? 1);
+  const memo = String(battle.memo || "");
 
   root.innerHTML = `
     <div class="grid-2">
-      <form class="card stack" id="result-form">
+      <section class="card stack">
         <div class="section-head">
-          <h2 class="card__title">リザルト登録</h2>
-          <span class="target-badge">対象：${escapeHtml(selectedChar?.name || "未選択")}</span>
+          <h2 class="card__title">戦闘一時メモ</h2>
+          <span class="target-badge">対象：${escapeHtml(charObj?.name || "未選択")}</span>
         </div>
-
-        <label class="field">
-          <span class="field__label">登録対象キャラクター</span>
-          <select class="select" name="characterId" id="result-char-select">
-            ${chars.length
-              ? chars.map((c) => `
-                  <option value="${escapeAttr(c.id)}" ${c.id === selectedId ? "selected" : ""}>
-                    ${escapeHtml(c.name)}
-                  </option>
-                `).join("")
-              : `<option value="">キャラクター未登録</option>`
-            }
-          </select>
-        </label>
-
-        <label class="field">
-          <span class="field__label">セッション名</span>
-          <input type="text" class="input" name="title" placeholder="例：第1話 遺跡探索" required />
-        </label>
-
-        <label class="field">
-          <span class="field__label">実施日</span>
-          <input type="date" class="input" name="date" value="${todayISO()}" />
-        </label>
+        <div class="muted">この画面のデータは一時保存（sessionStorage）で、外部JSONには含まれません。</div>
 
         <div class="grid-3">
           <label class="field">
-            <span class="field__label">経験点</span>
-            <input type="number" class="input" name="exp" value="0" />
+            <span class="field__label">ラウンド</span>
+            <input type="number" class="input" id="battle-round" value="${round}" min="1" />
           </label>
           <label class="field">
-            <span class="field__label">所持金（G）</span>
-            <input type="number" class="input" name="money" value="0" />
+            <span class="field__label">現在HP</span>
+            <input type="number" class="input" id="battle-hp" value="${hp}" />
           </label>
           <label class="field">
-            <span class="field__label">名誉点</span>
-            <input type="number" class="input" name="honor" value="0" />
+            <span class="field__label">MP</span>
+            <input type="number" class="input" id="battle-mp" value="${mp}" />
           </label>
         </div>
 
-        <label class="field">
-          <span class="field__label">入手アイテム</span>
-          <input type="text" class="input" name="items" placeholder="例：魔香草×2、保存食" />
-        </label>
+        <div class="row">
+          <button type="button" class="pill-btn pill-btn--soft" id="btn-hp-minus">HP -5</button>
+          <button type="button" class="pill-btn pill-btn--soft" id="btn-hp-plus">HP +5</button>
+          <button type="button" class="pill-btn pill-btn--ghost" id="btn-round-next">次ラウンド</button>
+        </div>
 
         <label class="field">
-          <span class="field__label">成長内容</span>
-          <input type="text" class="input" name="growth" placeholder="例：器用度+1、魔物知識+1" />
+          <span class="field__label">行動・バフ・宣言メモ</span>
+          <textarea class="textarea" id="battle-memo" rows="8" placeholder="敵の座標、防護点、補助魔法の残りターンなど">${escapeHtml(memo)}</textarea>
         </label>
 
-        <label class="field">
-          <span class="field__label">自由メモ</span>
-          <textarea class="textarea" name="memo" placeholder="感想やGMメモなど"></textarea>
-        </label>
-
-        <label class="row muted">
-          <input type="checkbox" name="apply" checked />
-          対象キャラクターの累計値と成長歴へ反映する
-        </label>
-
-        <button type="submit" class="pill-btn pill-btn--block">リザルトを保存</button>
-      </form>
+        <div class="row">
+          <button type="button" class="pill-btn" id="btn-battle-save">一時保存を更新</button>
+          <button type="button" class="pill-btn pill-btn--danger" id="btn-battle-reset">リセット</button>
+        </div>
+      </section>
 
       <section class="card stack">
-        <h2 class="card__title">保存済みリザルト</h2>
-        ${results.map((r) => {
-          const owner = chars.find((c) => c.id === r.characterId);
-          return `
-            <div class="result-item stack">
-              <div class="result-item__top">
-                <strong>${escapeHtml(r.date || "")} ${escapeHtml(r.title || "")}</strong>
-                <span class="target-badge target-badge--subtle">${escapeHtml(owner?.name || "対象不明")}</span>
-              </div>
-              <div class="kv-list kv-list--compact">
-                <div class="kv-row">
-                  <span class="kv-label">経験点 / 所持金 / 名誉点</span>
-                  <span class="kv-value">
-                    ${Number(r.exp || 0).toLocaleString("ja-JP")} /
-                    ${Number(r.money || 0).toLocaleString("ja-JP")}G /
-                    ${Number(r.honor || 0).toLocaleString("ja-JP")}
-                  </span>
-                </div>
-                ${r.growth ? `
-                  <div class="kv-row kv-row--block">
-                    <span class="kv-label">成長内容</span>
-                    <span class="kv-value">${escapeHtml(r.growth)}</span>
-                  </div>
-                ` : ""}
-                ${r.items ? `
-                  <div class="kv-row kv-row--block">
-                    <span class="kv-label">入手アイテム</span>
-                    <span class="kv-value">${escapeHtml(r.items)}</span>
-                  </div>
-                ` : ""}
-                ${r.memo ? `
-                  <div class="kv-row kv-row--block">
-                    <span class="kv-label">メモ</span>
-                    <span class="kv-value">${escapeHtml(r.memo)}</span>
-                  </div>
-                ` : ""}
-              </div>
-            </div>
-          `;
-        }).join("") || `<span class="muted">リザルトはまだありません</span>`}
+        <h2 class="card__title">参照ステータス</h2>
+        <div class="kv-list">
+          <div class="kv-row">
+            <span class="kv-label">名前</span>
+            <span class="kv-value">${escapeHtml(charObj?.name || "-")}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">最大HP</span>
+            <span class="kv-value">${maxHp.toLocaleString("ja-JP")}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">経験点</span>
+            <span class="kv-value">${Number(charObj?.exp ?? 3000).toLocaleString("ja-JP")}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">所持金</span>
+            <span class="kv-value">${Number(charObj?.money ?? 1200).toLocaleString("ja-JP")}G</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">名誉点</span>
+            <span class="kv-value">${Number(charObj?.honor ?? 0).toLocaleString("ja-JP")}</span>
+          </div>
+        </div>
       </section>
     </div>
   `;
 
-  root.querySelector("#result-char-select")?.addEventListener("change", (e) => {
-    if (e.target.value) state.setActiveCharacter(e.target.value);
+  const readForm = () => ({
+    round: Number(root.querySelector("#battle-round")?.value || 1),
+    hp: Number(root.querySelector("#battle-hp")?.value || 0),
+    maxHp,
+    mp: Number(root.querySelector("#battle-mp")?.value || 0),
+    memo: String(root.querySelector("#battle-memo")?.value || "")
   });
 
-  root.querySelector("#result-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const charId = String(fd.get("characterId") || selectedId || "");
-    state.addResult(
-      {
-        id: `res-${Date.now()}`,
-        characterId: charId || null,
-        title: String(fd.get("title") || ""),
-        date: String(fd.get("date") || todayISO()),
-        exp: Number(fd.get("exp") || 0),
-        money: Number(fd.get("money") || 0),
-        honor: Number(fd.get("honor") || 0),
-        items: String(fd.get("items") || ""),
-        growth: String(fd.get("growth") || ""),
-        memo: String(fd.get("memo") || "")
-      },
-      Boolean(fd.get("apply"))
-    );
-    e.currentTarget.reset();
-    showToast("リザルトと成長歴を保存しました");
+  root.querySelector("#btn-hp-minus")?.addEventListener("click", () => {
+    const next = readForm();
+    state.updateTempBattle({ ...next, hp: next.hp - 5 });
+  });
+
+  root.querySelector("#btn-hp-plus")?.addEventListener("click", () => {
+    const next = readForm();
+    state.updateTempBattle({ ...next, hp: next.hp + 5 });
+  });
+
+  root.querySelector("#btn-round-next")?.addEventListener("click", () => {
+    const next = readForm();
+    state.updateTempBattle({ ...next, round: next.round + 1 });
+  });
+
+  root.querySelector("#btn-battle-save")?.addEventListener("click", () => {
+    state.updateTempBattle(readForm());
+    showToast("戦闘メモを一時保存しました");
+  });
+
+  root.querySelector("#btn-battle-reset")?.addEventListener("click", () => {
+    state.updateTempBattle({
+      round: 1,
+      hp: maxHp,
+      maxHp,
+      mp: 0,
+      memo: ""
+    });
+    showToast("戦闘メモをリセットしました");
   });
 }
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str);
 }
