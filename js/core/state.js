@@ -2,6 +2,12 @@ import { loadPersistentData, savePersistentData, loadTempData, saveTempData } fr
 import { normalizeCharacter } from "./parser.js";
 import { normalizeMasterData, normalizeMaterialCards } from "./masterData.js";
 
+function normalizeCharColors(rawColors, fallbackAccent = "") {
+  const primary = String(rawColors?.primary || fallbackAccent || "").trim();
+  const secondary = String(rawColors?.secondary || "").trim();
+  return { primary, secondary };
+}
+
 class AppState {
   constructor() {
     this.persistent = loadPersistentData();
@@ -9,7 +15,7 @@ class AppState {
     this.route = "home";
     this.listeners = new Set();
 
-    // 共通マスターと既存キャラの正規化（JSON読み込み・リロード時のズレ防止）
+    this.persistent.settings = this.persistent.settings || {};
     this.persistent.master = normalizeMasterData(this.persistent.master);
     this.persistent.characters = (this.persistent.characters || []).map((c) => {
       const normalized = normalizeCharacter(c);
@@ -19,7 +25,8 @@ class AppState {
         generalSkills: Array.isArray(c.generalSkills) ? c.generalSkills : normalized.generalSkills || [],
         items: Array.isArray(c.items) ? c.items : normalized.items || [],
         growthHistory: Array.isArray(c.growthHistory) ? c.growthHistory : normalized.growthHistory || [],
-        materialCards: normalizeMaterialCards(c.materialCards)
+        materialCards: normalizeMaterialCards(c.materialCards),
+        colors: normalizeCharColors(c.colors, c.accent)
       };
     });
     this.persistent.results = Array.isArray(this.persistent.results) ? this.persistent.results : [];
@@ -37,17 +44,32 @@ class AppState {
   }
 
   applyAppearance() {
-    const { theme, compact, accent, editMode } = this.persistent.settings;
+    const settings = this.persistent.settings || {};
+    const { theme, compact, accent, editMode } = settings;
+    const active = this.getActiveCharacter?.();
+    const primaryColor = active?.colors?.primary || accent || "";
+    const secondaryColor = active?.colors?.secondary || "";
+
     document.documentElement.dataset.theme = theme || "light";
     document.documentElement.dataset.compact = compact ? "true" : "false";
-    if (accent) {
-      document.documentElement.style.setProperty("--accent", accent);
+
+    if (primaryColor) {
+      document.documentElement.style.setProperty("--accent", primaryColor);
+    } else {
+      document.documentElement.style.removeProperty("--accent");
     }
+
+    if (secondaryColor) {
+      document.documentElement.style.setProperty("--accent-sub", secondaryColor);
+    } else {
+      document.documentElement.style.removeProperty("--accent-sub");
+    }
+
     document.body.classList.toggle("is-editing", Boolean(editMode));
   }
 
   getActiveCharacter() {
-    const id = this.persistent.settings.activeCharacterId;
+    const id = this.persistent.settings?.activeCharacterId;
     return this.persistent.characters.find((c) => c.id === id) || this.persistent.characters[0] || null;
   }
 
@@ -66,7 +88,8 @@ class AppState {
       generalSkills: Array.isArray(raw?.generalSkills) ? raw.generalSkills : prev?.generalSkills || charObj.generalSkills || [],
       items: Array.isArray(raw?.items) ? raw.items : prev?.items || charObj.items || [],
       growthHistory: Array.isArray(raw?.growthHistory) ? raw.growthHistory : prev?.growthHistory || charObj.growthHistory || [],
-      materialCards: normalizeMaterialCards(raw?.materialCards ?? prev?.materialCards)
+      materialCards: normalizeMaterialCards(raw?.materialCards ?? prev?.materialCards),
+      colors: normalizeCharColors(raw?.colors ?? prev?.colors, raw?.accent ?? prev?.accent)
     };
 
     const idx = this.persistent.characters.findIndex((c) => c.id === merged.id);
@@ -92,7 +115,10 @@ class AppState {
       ...patch,
       materialCards: patch && "materialCards" in patch
         ? normalizeMaterialCards(patch.materialCards)
-        : normalizeMaterialCards(current.materialCards)
+        : normalizeMaterialCards(current.materialCards),
+      colors: patch && "colors" in patch
+        ? normalizeCharColors(patch.colors, current.colors?.primary)
+        : normalizeCharColors(current.colors, current.accent)
     };
     this.persistent.characters[idx] = next;
     savePersistentData(this.persistent);
