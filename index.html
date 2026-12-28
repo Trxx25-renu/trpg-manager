@@ -3,18 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="SW2.5 / TRPG キャラクター管理・戦闘リソース・リザルト連携アプリ" />
   <title>TRPG Character Manager</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tokens.css" />
-  <link rel="stylesheet" href="css/common.css" />
-  <link rel="stylesheet" href="css/home.css" />
-  <link rel="stylesheet" href="css/sheet.css" />
-  <link rel="stylesheet" href="css/battle.css" />
-  <link rel="stylesheet" href="css/result.css" />
-  <link rel="stylesheet" href="css/notes.css" />
-  <link rel="stylesheet" href="css/settings.css" />
+  <!-- cache-busting: 2026-12-29 -->
+  <link rel="stylesheet" href="css/tokens.css?v=20261229" />
+  <link rel="stylesheet" href="css/common.css?v=20261229" />
+  <link rel="stylesheet" href="css/home.css?v=20261229" />
+  <link rel="stylesheet" href="css/sheet.css?v=20261229" />
+  <link rel="stylesheet" href="css/battle.css?v=20261229" />
+  <link rel="stylesheet" href="css/result.css?v=20261229" />
+  <link rel="stylesheet" href="css/notes.css?v=20261229" />
+  <link rel="stylesheet" href="css/settings.css?v=20261229" />
 </head>
 <body>
   <header class="app-header">
@@ -22,9 +24,9 @@
       <div class="app-header__top">
         <a href="#home" class="brand">TRPG Manager</a>
         <div class="header-actions">
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-theme-toggle" title="テーマ切替">テーマ</button>
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-compact-toggle" title="コンパクト表示切替">密</button>
-          <button type="button" class="pill-btn pill-btn--ghost" id="btn-edit-toggle" title="編集モード切替">閲覧</button>
+          <button type="button" class="pill-btn pill-btn--ghost" id="btn-theme-toggle" title="テーマ切替" aria-label="テーマ切替">テーマ</button>
+          <button type="button" class="pill-btn pill-btn--ghost" id="btn-compact-toggle" title="コンパクト表示切替" aria-label="コンパクト表示切替">密</button>
+          <button type="button" class="pill-btn pill-btn--ghost" id="btn-edit-toggle" title="編集モード切替" aria-label="編集モード切替">閲覧</button>
         </div>
       </div>
       <nav class="nav-tabs" aria-label="ページ切り替え">
@@ -35,12 +37,13 @@
         <a href="#notes" class="nav-tab" data-route="notes">記録</a>
         <a href="#settings" class="nav-tab" data-route="settings">設定</a>
       </nav>
-      <div class="header-bar header-bar--context" id="header-context"></div>
+      <!-- 2段目ヘッダー：選択中キャラ・テキセカラー・ジオグラフ状態などのコンテキスト表示用 -->
+      <div class="header-bar header-bar--context" id="header-context" aria-live="polite"></div>
       <div class="breadcrumb" id="breadcrumb" aria-label="パンくずナビ">ホーム</div>
     </div>
   </header>
 
-  <main class="app-main" id="app-root"></main>
+  <main class="app-main" id="app-root" tabindex="-1"></main>
 
   <div class="modal-backdrop" id="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" id="modal-card"></div>
@@ -48,6 +51,10 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js"></script>
+  <noscript>
+    <p style="padding:16px;text-align:center;">このアプリを利用するには JavaScript を有効にしてください。</p>
+  </noscript>
+
+  <script type="module" src="js/main.js?v=20261229"></script>
 </body>
 </html>
