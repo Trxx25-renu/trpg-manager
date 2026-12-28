@@ -324,3 +324,11 @@ function escapeHtml(str) {
 function escapeAttr(str) {
   return escapeHtml(str);
 }
+
+// battle.js 内のジオグラフ管理用ヘルパー
+function normalizeActiveGeograph(raw) {
+  return {
+    name: String(raw?.name || "").trim(),
+    domain: String(raw?.domain || "").trim()
+  };
+}
