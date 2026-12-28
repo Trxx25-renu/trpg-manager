@@ -1,5 +1,6 @@
 import { loadPersistentData, savePersistentData, loadTempData, saveTempData } from "./storage.js";
 import { normalizeCharacter } from "./parser.js";
+import { normalizeMasterData, normalizeMaterialCards } from "./masterData.js";
 
 class AppState {
   constructor() {
@@ -7,6 +8,22 @@ class AppState {
     this.temp = loadTempData();
     this.route = "home";
     this.listeners = new Set();
+
+    // 共通マスターと既存キャラの正規化（JSON読み込み・リロード時のズレ防止）
+    this.persistent.master = normalizeMasterData(this.persistent.master);
+    this.persistent.characters = (this.persistent.characters || []).map((c) => {
+      const normalized = normalizeCharacter(c);
+      return {
+        ...normalized,
+        skills: Array.isArray(c.skills) ? c.skills : normalized.skills || [],
+        generalSkills: Array.isArray(c.generalSkills) ? c.generalSkills : normalized.generalSkills || [],
+        items: Array.isArray(c.items) ? c.items : normalized.items || [],
+        growthHistory: Array.isArray(c.growthHistory) ? c.growthHistory : normalized.growthHistory || [],
+        materialCards: normalizeMaterialCards(c.materialCards)
+      };
+    });
+    this.persistent.results = Array.isArray(this.persistent.results) ? this.persistent.results : [];
+    this.persistent.notes = Array.isArray(this.persistent.notes) ? this.persistent.notes : [];
   }
 
   subscribe(fn) {
@@ -41,19 +58,55 @@ class AppState {
   }
 
   upsertCharacter(raw) {
+    const prev = this.persistent.characters.find((c) => c.id === raw?.id);
     const charObj = normalizeCharacter(raw);
-    const idx = this.persistent.characters.findIndex((c) => c.id === charObj.id);
+    const merged = {
+      ...charObj,
+      skills: Array.isArray(raw?.skills) ? raw.skills : prev?.skills || charObj.skills || [],
+      generalSkills: Array.isArray(raw?.generalSkills) ? raw.generalSkills : prev?.generalSkills || charObj.generalSkills || [],
+      items: Array.isArray(raw?.items) ? raw.items : prev?.items || charObj.items || [],
+      growthHistory: Array.isArray(raw?.growthHistory) ? raw.growthHistory : prev?.growthHistory || charObj.growthHistory || [],
+      materialCards: normalizeMaterialCards(raw?.materialCards ?? prev?.materialCards)
+    };
+
+    const idx = this.persistent.characters.findIndex((c) => c.id === merged.id);
     if (idx >= 0) {
-      this.persistent.characters[idx] = charObj;
+      this.persistent.characters[idx] = merged;
     } else {
-      this.persistent.characters.push(charObj);
+      this.persistent.characters.push(merged);
     }
     if (!this.persistent.settings.activeCharacterId) {
-      this.persistent.settings.activeCharacterId = charObj.id;
+      this.persistent.settings.activeCharacterId = merged.id;
     }
     savePersistentData(this.persistent);
     this.notify();
-    return charObj;
+    return merged;
+  }
+
+  updateCharacter(id, patch) {
+    const idx = this.persistent.characters.findIndex((c) => c.id === id);
+    if (idx < 0) return null;
+    const current = this.persistent.characters[idx];
+    const next = {
+      ...current,
+      ...patch,
+      materialCards: patch && "materialCards" in patch
+        ? normalizeMaterialCards(patch.materialCards)
+        : normalizeMaterialCards(current.materialCards)
+    };
+    this.persistent.characters[idx] = next;
+    savePersistentData(this.persistent);
+    this.notify();
+    return next;
+  }
+
+  updateMaster(patch) {
+    this.persistent.master = normalizeMasterData({
+      ...this.persistent.master,
+      ...patch
+    });
+    savePersistentData(this.persistent);
+    this.notify();
   }
 
   deleteCharacter(id) {
@@ -90,6 +143,18 @@ class AppState {
         charObj.exp = Number(charObj.exp || 0) + Number(entry.exp || 0);
         charObj.honor = Number(charObj.honor || 0) + Number(entry.honor || 0);
         charObj.money = Number(charObj.money || 0) + Number(entry.money || 0);
+        charObj.growthHistory = [
+          {
+            id: entry.id,
+            date: entry.date,
+            title: entry.title,
+            exp: Number(entry.exp || 0),
+            money: Number(entry.money || 0),
+            honor: Number(entry.honor || 0),
+            growth: entry.growth || ""
+          },
+          ...(Array.isArray(charObj.growthHistory) ? charObj.growthHistory : [])
+        ];
       }
     }
     savePersistentData(this.persistent);
