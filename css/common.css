@@ -264,3 +264,26 @@ body.is-editing .edit-only {
 body.is-editing .edit-only--flex {
   display: flex;
 }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field__label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted, #6b7280);
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
