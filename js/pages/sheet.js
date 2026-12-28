@@ -1,6 +1,6 @@
 // ============================================================================
-// sheet.js [build: 2026-12-29 two-column-money-equip-geomancer-archive]
-// - 左列：立ち絵 → 基本情報（2色カラー） → 技能（A/B累計）・一般技能 → マテリアルカード → ジオマンサー命脈
+// sheet.js [build: 2026-12-29 two-column-money-equip-geomancer-max-archive]
+// - 左列：立ち絵 → 基本情報（2色カラー） → 技能（A/B累計）・一般技能 → マテリアルカード → ジオマンサー命脈（個別最大値）
 // - 右列：所持金計算枠（売却/購入/調整） → 装備品（equipped・isConsumableCost・所持数） → 成長歴
 // - 下部全幅：折りたたみ式 SS・シナリオリザルト（完結版）アーカイブ
 // ============================================================================
@@ -53,9 +53,19 @@ function normalizeGeomancer(raw, skills = []) {
     /ジオマンサー|geomancer/i.test(String(s?.name || ""))
   );
   const pulse = raw?.pulse && typeof raw.pulse === "object" ? raw.pulse : {};
+  const legacyMax = Math.max(0, Number(raw?.maxPulse ?? 3));
+  const rawMax = raw?.maxPulseByDomain && typeof raw.maxPulseByDomain === "object"
+    ? raw.maxPulseByDomain
+    : {};
+
   return {
     enabled: raw?.enabled !== undefined ? Boolean(raw.enabled) : hasGeomancerSkill,
-    maxPulse: Math.max(0, Number(raw?.maxPulse ?? 3)),
+    maxPulse: legacyMax,
+    maxPulseByDomain: {
+      heaven: Math.max(0, Number(rawMax.heaven ?? legacyMax)),
+      earth: Math.max(0, Number(rawMax.earth ?? legacyMax)),
+      human: Math.max(0, Number(rawMax.human ?? legacyMax))
+    },
     pulse: {
       heaven: Math.max(0, Number(pulse.heaven ?? 0)),
       earth: Math.max(0, Number(pulse.earth ?? 0)),
@@ -142,6 +152,10 @@ export function renderSheet(root, state) {
   };
 
   const pulseSum = geomancer.pulse.heaven + geomancer.pulse.earth + geomancer.pulse.human;
+  const maxPulseSum =
+    geomancer.maxPulseByDomain.heaven +
+    geomancer.maxPulseByDomain.earth +
+    geomancer.maxPulseByDomain.human;
 
   root.innerHTML = `
     <div class="stack" style="gap:var(--space-md, 16px);">
@@ -341,28 +355,43 @@ export function renderSheet(root, state) {
             <section class="card stack">
               <div class="section-head">
                 <h2 class="card__title">ジオマンサー命脈</h2>
-                <span class="target-badge target-badge--subtle tabular-nums">計 ${pulseSum} / 上限 ${geomancer.maxPulse}</span>
+                <span class="target-badge target-badge--subtle tabular-nums">計 ${pulseSum} / 上限計 ${maxPulseSum}</span>
               </div>
               <div class="kv-grid">
-                <div class="kv-item">天：<strong>${geomancer.pulse.heaven}</strong></div>
-                <div class="kv-item">地：<strong>${geomancer.pulse.earth}</strong></div>
-                <div class="kv-item">人：<strong>${geomancer.pulse.human}</strong></div>
+                ${[
+                  { key: "heaven", label: "天" },
+                  { key: "earth", label: "地" },
+                  { key: "human", label: "人" }
+                ].map((d) => {
+                  const val = geomancer.pulse[d.key];
+                  const maxVal = geomancer.maxPulseByDomain[d.key];
+                  const isOver = maxVal > 0 && val > maxVal;
+                  return `
+                    <div class="kv-item tabular-nums" style="${isOver ? "border-color:#dc2626;color:#dc2626;" : ""}">
+                      ${d.label}：<strong>${val}</strong> / <span class="muted">${maxVal}</span>
+                    </div>
+                  `;
+                }).join("")}
                 <div class="kv-item">相域：<span>${escapeHtml(geomancer.domains || "未設定")}</span></div>
               </div>
               ${isEdit ? `
-                <div class="stack" style="gap:6px;">
+                <div class="stack" style="gap:8px;">
                   <label class="row" style="gap:6px;font-size:0.85rem;">
                     <input type="checkbox" id="geo-enabled" ${geomancer.enabled ? "checked" : ""} />
                     <span>命脈枠を表示する</span>
                   </label>
-                  <div class="grid-2" style="gap:6px;">
-                    <label class="field"><span class="field__label">天</span><input type="number" class="input input--sm" id="geo-heaven" min="0" value="${geomancer.pulse.heaven}" /></label>
-                    <label class="field"><span class="field__label">地</span><input type="number" class="input input--sm" id="geo-earth" min="0" value="${geomancer.pulse.earth}" /></label>
-                    <label class="field"><span class="field__label">人</span><input type="number" class="input input--sm" id="geo-human" min="0" value="${geomancer.pulse.human}" /></label>
-                    <label class="field"><span class="field__label">上限目安</span><input type="number" class="input input--sm" id="geo-max" min="0" value="${geomancer.maxPulse}" /></label>
+                  <div class="grid-3" style="gap:6px;">
+                    <label class="field"><span class="field__label">天（現在）</span><input type="number" class="input input--sm tabular-nums" id="geo-heaven" min="0" value="${geomancer.pulse.heaven}" /></label>
+                    <label class="field"><span class="field__label">地（現在）</span><input type="number" class="input input--sm tabular-nums" id="geo-earth" min="0" value="${geomancer.pulse.earth}" /></label>
+                    <label class="field"><span class="field__label">人（現在）</span><input type="number" class="input input--sm tabular-nums" id="geo-human" min="0" value="${geomancer.pulse.human}" /></label>
+                  </div>
+                  <div class="grid-3" style="gap:6px;">
+                    <label class="field"><span class="field__label">天（最大）</span><input type="number" class="input input--sm tabular-nums" id="geo-max-heaven" min="0" value="${geomancer.maxPulseByDomain.heaven}" /></label>
+                    <label class="field"><span class="field__label">地（最大）</span><input type="number" class="input input--sm tabular-nums" id="geo-max-earth" min="0" value="${geomancer.maxPulseByDomain.earth}" /></label>
+                    <label class="field"><span class="field__label">人（最大）</span><input type="number" class="input input--sm tabular-nums" id="geo-max-human" min="0" value="${geomancer.maxPulseByDomain.human}" /></label>
                   </div>
                   <input type="text" class="input" id="geo-domains" value="${escapeAttr(geomancer.domains)}" placeholder="相域メモ" />
-                  <button type="button" class="pill-btn pill-btn--sm" id="btn-save-geomancer">命脈を保存</button>
+                  <button type="button" class="pill-btn pill-btn--sm" id="btn-save-geomancer">命脈・最大値を保存</button>
                 </div>
               ` : ""}
             </section>
@@ -673,11 +702,17 @@ export function renderSheet(root, state) {
     showToast("マテリアルカードを保存しました");
   });
 
-  // ジオマンサー命脈
+  // ジオマンサー命脈（個別最大値）
   root.querySelector("#btn-save-geomancer")?.addEventListener("click", () => {
+    const nextMax = {
+      heaven: Math.max(0, Number(root.querySelector("#geo-max-heaven")?.value || 0)),
+      earth: Math.max(0, Number(root.querySelector("#geo-max-earth")?.value || 0)),
+      human: Math.max(0, Number(root.querySelector("#geo-max-human")?.value || 0))
+    };
     const nextGeo = {
       enabled: Boolean(root.querySelector("#geo-enabled")?.checked),
-      maxPulse: Math.max(0, Number(root.querySelector("#geo-max")?.value || 0)),
+      maxPulse: Math.max(nextMax.heaven, nextMax.earth, nextMax.human),
+      maxPulseByDomain: nextMax,
       pulse: {
         heaven: Math.max(0, Number(root.querySelector("#geo-heaven")?.value || 0)),
         earth: Math.max(0, Number(root.querySelector("#geo-earth")?.value || 0)),
@@ -686,7 +721,7 @@ export function renderSheet(root, state) {
       domains: String(root.querySelector("#geo-domains")?.value || "").trim()
     };
     state.updateCharacter(char.id, { geomancer: nextGeo });
-    showToast("ジオマンサー命脈を保存しました");
+    showToast("命脈・個別最大値を保存しました");
   });
 
   // 所持金計算枠
